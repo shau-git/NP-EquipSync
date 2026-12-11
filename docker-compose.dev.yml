@@ -1,0 +1,71 @@
+# put this docker-compose.dev.yml in root folder
+
+version: '3.8'
+
+services:
+  postgres:
+    image: postgres:15-alpine
+    container_name: NP_EquipSync_postgres_DEV
+    restart: unless-stopped
+    env_file:
+      # - ./backend/.env
+       - .env
+    environment:
+      POSTGRES_USER: ${DEV_DB_USERNAME}
+      POSTGRES_PASSWORD: ${DEV_DB_PASSWORD}
+      POSTGRES_DB: ${DEV_DB_NAME}
+    ports:
+      - "${DEV_DB_PORT}:5432"
+    volumes:  
+      - NP_EquipSync_db_volume_DEV:/var/lib/postgresql/data
+    networks:
+      - dev-network
+
+  backend:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile-backend.dev
+    image: np-equipsync-backend-dev:latest
+    container_name: NP_EquipSync_Backend_DEV
+    restart: unless-stopped
+    env_file:
+      #- ./backend/.env
+      - .env
+    ports:
+      - "${BACKEND_PORT}:${BACKEND_PORT}"
+    volumes:
+      - ./backend:/app
+      # - /app/target  # This anonymous volume prevents local target/ from overriding container target/ (like a .dockerignore to avoid sync/push the file to the container) 
+    depends_on:
+      - postgres
+    networks:
+      - dev-network
+
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile-frontend.dev
+    image: np-equipsync-frontend-dev:latest
+    container_name: NP_EquipSync_Frontend_DEV
+    restart: unless-stopped
+    env_file:
+      #- ./frontend/.env
+      - .env
+    ports:
+      - "${FRONTEND_PORT}:${FRONTEND_PORT}"
+    volumes:
+      - ./frontend:/app
+      - /app/node_modules
+    networks:
+      - dev-network
+
+networks:
+  dev-network:
+    name: NP-EquipSync-network-DEV
+
+# name volume
+volumes:
+  NP_EquipSync_db_volume_DEV:
+    name: NP_EquipSync_postgres_storage_DEV
+    
+    

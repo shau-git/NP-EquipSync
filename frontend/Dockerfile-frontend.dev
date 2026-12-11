@@ -1,0 +1,8 @@
+FROM node:25.5.0-alpine 
+RUN apk add --no-cache bash nano
+WORKDIR /app
+COPY package*.json ./
+RUN npm install
+EXPOSE 5175
+# Run the Vite development server and bind to 0.0.0.0 so Docker network can reach it
+CMD ["tail", "-f", "/dev/null"]

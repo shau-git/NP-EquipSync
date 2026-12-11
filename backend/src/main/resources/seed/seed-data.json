@@ -1,0 +1,25 @@
+{
+  "roles": ["ROLE_ADMIN", "ROLE_OPERATOR", "ROLE_ENGINEER", "ROLE_OVEN_MANAGER"],
+  "users": [
+    { "name": "Mei Lian", "email": "meilian@gmail.com", "roles": ["ROLE_OPERATOR"] },
+    { "name": "Sheck", "email": "sheck@gmail.com", "roles": ["ROLE_OPERATOR", "ROLE_ENGINEER"] },
+    { "name": "You Zu" , "email": "youzu@gmail.com", "roles": ["ROLE_OPERATOR", "ROLE_OVEN_MANAGER"] },
+    { "name": "Shau Jie K", "email": "k.shaujie@gmail.com", "roles": ["ROLE_OPERATOR", "ROLE_ADMIN","ROLE_ENGINEER"] }
+  ],
+  "teams": [
+    {
+      "name": "Writing System Lab",
+      "members": [
+        { "email": "k.shaujie@gmail.com", "removed": false },
+        { "email": "meilian@gmail.com", "removed": false },
+        { "email": "sheck@gmail.com", "removed": true }
+      ]
+    },
+    {
+      "name": "Environmental Oven Ops",
+      "members": [
+        { "email": "youzu@gmail.com", "removed": false }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,40 @@
+version: '3.8'
+services:
+  jenkins:   # Jenkins Server Configuration
+    image: jenkins-with-node 
+    container_name: jenkins_server
+    ports:
+      - "8080:8080"
+      - "50000:50000"
+    volumes:
+      - jenkins_home:/var/jenkins_home
+      - /var/run/docker.sock:/var/run/docker.sock  # Mapping the Docker socket allows Jenkins to run DAST containers and build images
+    networks:
+      - sonar-jenkins-network # for SAST
+      - juice-shop-net # for DAST
+    restart: unless-stopped
+
+  # SonarQube Configuration
+  sonarqube:
+    image: sonarqube:community
+    container_name: sonarqube
+    ports:
+      - "9000:9000"
+    volumes:
+      - sonarqube-data:/opt/sonarqube/data
+    environment:
+      - SONAR_ES_BOOTSTRAP_CHECKS_DISABLE=true
+    networks:
+      - sonar-jenkins-network
+    restart: unless-stopped
+
+networks:
+  sonar-jenkins-network:
+    name: sonar-jenkins-network
+  juice-shop-net:
+    name: juice-shop-net
+
+volumes:
+  jenkins_home:
+    external: true # Tells Compose to use existing "jenkins_home"
+  sonarqube-data:

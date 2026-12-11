@@ -1,0 +1,62 @@
+spring:
+  application:
+    name: EquipSync
+  config:
+    import: optional:file:.env[.properties]
+    #import: optional:file:D:\\School\\SchoolNotes\\5_Industry_Pratice\\00_Equipsync\\.env[.properties]
+  profiles:
+    #active: ${SPRING_PROFILES_ACTIVE:dev}  # dev   test    prod
+    active: test
+  security:
+    oauth2:
+      client:
+        registration:
+          google:
+            client-id: ${GOOGLE_CLIENT_ID}
+            client-secret: ${GOOGLE_CLIENT_SECRET}
+            redirect-uri: "${VITE_BACKEND_DOMAIN}/login/oauth2/code/google"
+            scope:
+              - openid
+              - profile
+              - email
+        provider:
+          google:
+            issuer-uri: https://accounts.google.com
+  datasource:
+    driver-class-name: org.postgresql.Driver
+  jpa:
+      defer-datasource-initialization: true # only need it if you are still using data.sql, not needed in for flyway
+      hibernate:
+        ddl-auto: create  #validate | create | none
+      database: postgresql
+      database-platform: org.hibernate.dialect.PostgreSQLDialect
+      show-sql: true
+      properties:
+        hibernate:
+          format_sql: true
+  flyway:
+    enabled: false # true false
+
+app:
+  frontend:
+    url: ${FRONTEND_DOMAIN}
+  cookie:
+    secure: ${SECURE}
+
+logging:
+  level:
+    '[org.springframework.security.oauth2]': DEBUG
+
+server:
+  port: ${BACKEND_PORT}
+
+jwt:
+  secret:  ${JWT_SECRET}  #  bsVyqDCHE0nqcx78ZVXOUO6Nmh9SoWm7I3yNdS4Lg1E
+  expirationMs:  ${JWT_EXPIRATION}  #   2592000000
+  cookieName: equipsync_cookie  #${JWT_COOKIE_NAME}
+
+
+cloudinary:
+  cloud-name: ${CLOUDINARY_NAME}
+  api-key: ${CLOUDINARY_API_KEY}
+  api-secret: ${CLOUDINARY_API_SECRET}
