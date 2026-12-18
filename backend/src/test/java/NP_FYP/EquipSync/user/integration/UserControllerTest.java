@@ -48,7 +48,11 @@ public class UserControllerTest {
     private Role operatorRole;
     private Role adminRole;
     private Role engineerRole;
-    private User targetUser;
+    private Role ovenManagerRole;
+
+    private User testUser;
+    private User adminEngr;
+    private User ovenManager;
 
     @BeforeEach
     void setUp() {
@@ -61,11 +65,19 @@ public class UserControllerTest {
         engineerRole = roleRepository.findByName("ROLE_ENGINEER")
                 .orElseGet(() -> roleRepository.save(role("ROLE_ENGINEER")));
 
-        roleRepository.findByName("ROLE_OVEN_MANAGER")
+        ovenManagerRole = roleRepository.findByName("ROLE_OVEN_MANAGER")
                 .orElseGet(() -> roleRepository.save(role("ROLE_OVEN_MANAGER")));
 
-        targetUser = userRepository.save(user(null, "Eren Yeager", "eren@gmail.com", operatorRole, engineerRole));
-        userRepository.save(user(null, "Zeke Yeager", "zeke@gmail.com", operatorRole, adminRole));
+
+        testUser = userRepository.findByEmailIgnoreCase("jojo@gmail.com")
+                .orElseGet(() -> userRepository.save(user(null, "Johnny Joestar", "jojo@gmail.com", operatorRole)));
+
+        ovenManager = userRepository.findByEmailIgnoreCase("np.fsd.equipsync@gmail.com")
+                .orElseGet(() -> userRepository.save(user(null, "NP-FSD", "np.fsd.equipsync@gmail.com", operatorRole, ovenManagerRole)));
+
+        adminEngr = userRepository.findByEmailIgnoreCase("sj.dev.np@gmail.com")
+                .orElseGet(() -> userRepository.save(user(null, "SJ-DEV", "sj.dev.np@gmail.com", operatorRole, adminRole, engineerRole)));
+
     }
 
     // ************************************ getCurrentUser ************************************
@@ -75,15 +87,15 @@ public class UserControllerTest {
         @Test
         // username = "eren@gmail.com" Sets the authenticated principal's username/name in the test's SecurityContext
         // roles = "OPERATOR": Grants the authority "ROLE_OPERATOR" (Spring Security automatically prepends "ROLE_" when you use roles = ..., as opposed to authorities = ... which uses exact strings).
-        @WithMockUser(username = "eren@gmail.com")
+        @WithMockUser(username = "np.fsd.equipsync@gmail.com")
         void getCurrentUser_whenAuthenticated_returnsUserDetails() throws Exception {
             mockMvc.perform(get("/api/user/currentUser")
                             .accept(MediaType.APPLICATION_JSON))
                     .andExpect(status().isOk())
-                    .andExpect(jsonPath("$.userId").value(targetUser.getUserId()))
-                    .andExpect(jsonPath("$.name").value("Eren Yeager"))
-                    .andExpect(jsonPath("$.email").value("eren@gmail.com"))
-                    .andExpect(jsonPath("$.roles", hasItems("ROLE_OPERATOR", "ROLE_ENGINEER")));
+                    .andExpect(jsonPath("$.userId").value(ovenManager.getUserId()))
+                    .andExpect(jsonPath("$.name").value("NP-FSD"))
+                    .andExpect(jsonPath("$.email").value("np.fsd.equipsync@gmail.com"))
+                    .andExpect(jsonPath("$.roles", hasItems("ROLE_OPERATOR", "ROLE_OVEN_MANAGER")));
         }
 
         @Test
@@ -99,14 +111,14 @@ public class UserControllerTest {
     @Nested
     class FindAllUser {
         @Test
-        @WithMockUser(username = "eren@gmail.com")
+        @WithMockUser(username = "sj.dev.np@gmail.com")
         void findAllUser_whenAuthenticated_returnsAllUsers() throws Exception {
             mockMvc.perform(get("/api/user/allUser")
                             .accept(MediaType.APPLICATION_JSON))
                     .andExpect(status().isOk())
-                    .andExpect(jsonPath("$", hasSize(2)))
-                    .andExpect(jsonPath("$[*].email", hasItem("eren@gmail.com")))
-                    .andExpect(jsonPath("$[*].email", hasItem("zeke@gmail.com")));
+                    .andExpect(jsonPath("$", hasSize(5)))
+                    .andExpect(jsonPath("$[*].email", hasItem("np.fsd.equipsync@gmail.com")))
+                    .andExpect(jsonPath("$[*].email", hasItem("sj.dev.np@gmail.com")));
         }
     }
 
@@ -116,17 +128,30 @@ public class UserControllerTest {
     @Nested
     class AddRole {
         @Test
-        @WithMockUser(username = "admin@gmail.com", roles = "ADMIN")
+        @WithMockUser(username = "sj.dev.np@gmail.com", roles = "ADMIN")
         void addRole_asAdmin_assignsRoleAndReturnsCreated() throws Exception {
             RoleRequestDTO request = new RoleRequestDTO("role_oven_manager");
 
-            mockMvc.perform(post("/api/user/{userId}/roles", targetUser.getUserId())
+            mockMvc.perform(post("/api/user/{userId}/roles", testUser.getUserId())
                             .contentType(MediaType.APPLICATION_JSON)
                             .content(objectMapper.writeValueAsString(request)))
                     .andExpect(status().isCreated())
-                    .andExpect(jsonPath("$.userId").value(targetUser.getUserId()))
-                    .andExpect(jsonPath("$.name").value("Eren Yeager"))
+                    .andExpect(jsonPath("$.userId").value(testUser.getUserId()))
+                    .andExpect(jsonPath("$.name").value("Johnny Joestar"))
                     .andExpect(jsonPath("$.roles", hasItem("ROLE_OVEN_MANAGER")));
+        }
+
+        @Test
+        @WithMockUser(username = "sj.dev.np@gmail.com", roles = "ADMIN")
+        void addRole_whenDuplicateName_returnsConflict() throws Exception {
+            RoleRequestDTO request = new RoleRequestDTO("role_oven_manager");
+
+            mockMvc.perform(post("/api/user/{userId}/roles", ovenManager.getUserId())
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content(objectMapper.writeValueAsString(request)))
+                    .andExpect(status().isConflict())
+                    .andExpect(jsonPath("$.message").value("User already has role ROLE_OVEN_MANAGER"))
+                    .andExpect(jsonPath("$.code").value("ROLE_ALREADY_ASSIGNED"));
         }
 
         @Test
@@ -134,7 +159,7 @@ public class UserControllerTest {
         void addRole_asNonAdmin_returnsForbidden() throws Exception {
             RoleRequestDTO request = new RoleRequestDTO("ROLE_ADMIN");
 
-            mockMvc.perform(post("/api/user/{userId}/roles", targetUser.getUserId())
+            mockMvc.perform(post("/api/user/{userId}/roles", testUser.getUserId())
                             .contentType(MediaType.APPLICATION_JSON)
                             .content(objectMapper.writeValueAsString(request)))
                     .andExpect(status().isForbidden());
@@ -153,11 +178,11 @@ public class UserControllerTest {
 
         // --- Malformed JSON syntax (HttpMessageNotReadableException) ---
         @Test
-        @WithMockUser(username = "zeke@gmail.com", roles = "ADMIN")
+        @WithMockUser(username = "sj.dev.np@gmail.com", roles = "ADMIN")
         void addRole_whenMalformedJson_returnsBadRequest() throws Exception {
             String malformedJson = "{ \"name\": \"ROLE_ENGINEER\" ";
 
-            mockMvc.perform(post("/api/user/{userId}/roles", targetUser.getUserId())
+            mockMvc.perform(post("/api/user/{userId}/roles", testUser.getUserId())
                             .contentType(MediaType.APPLICATION_JSON)
                             .content(malformedJson))
                     .andExpect(status().isBadRequest())
@@ -168,9 +193,9 @@ public class UserControllerTest {
 
         // --- Empty request body (HttpMessageNotReadableException) ---
         @Test
-        @WithMockUser(username = "zeke@gmail.com", roles = "ADMIN")
+        @WithMockUser(username = "sj.dev.np@gmail.com", roles = "ADMIN")
         void addRole_whenEmptyBody_returnsBadRequest() throws Exception {
-            mockMvc.perform(post("/api/user/{userId}/roles", targetUser.getUserId())
+            mockMvc.perform(post("/api/user/{userId}/roles", testUser.getUserId())
                             .contentType(MediaType.APPLICATION_JSON)
                             .content(""))
                     .andExpect(status().isBadRequest())
@@ -181,7 +206,7 @@ public class UserControllerTest {
 
         // ---  Wrong JSON field type, e.g., array instead of String (HttpMessageNotReadableException) ---
         @Test
-        @WithMockUser(username = "zeke@gmail.com", roles = "ADMIN")
+        @WithMockUser(username = "sj.dev.np@gmail.com", roles = "ADMIN")
         void addRole_whenNameHasWrongJsonType_returnsBadRequest() throws Exception {
             String wrongTypeJson = """
                 {
@@ -189,7 +214,7 @@ public class UserControllerTest {
                 }
                 """;
 
-            mockMvc.perform(post("/api/user/{userId}/roles", targetUser.getUserId())
+            mockMvc.perform(post("/api/user/{userId}/roles", testUser.getUserId())
                             .contentType(MediaType.APPLICATION_JSON)
                             .content(wrongTypeJson))
                     .andExpect(status().isBadRequest())
@@ -200,7 +225,7 @@ public class UserControllerTest {
 
         // --- 4. Blank/missing role name (@NotBlank -> MethodArgumentNotValidException) ---
         @Test
-        @WithMockUser(username = "zeke@gmail.com", roles = "ADMIN")
+        @WithMockUser(username = "sj.dev.np@gmail.com", roles = "ADMIN")
         void addRole_whenNameIsBlank_returnsNotBlankValidationError() throws Exception {
             String blankNameJson = """
                 {
@@ -208,7 +233,7 @@ public class UserControllerTest {
                 }
                 """;
 
-            mockMvc.perform(post("/api/user/{userId}/roles", targetUser.getUserId())
+            mockMvc.perform(post("/api/user/{userId}/roles", testUser.getUserId())
                             .contentType(MediaType.APPLICATION_JSON)
                             .content(blankNameJson))
                     .andExpect(status().isBadRequest())
@@ -226,7 +251,7 @@ public class UserControllerTest {
 
         // --- Invalid role name (@Pattern -> MethodArgumentNotValidException) ---
         @Test
-        @WithMockUser(username = "zeke@gmail.com", roles = "ADMIN")
+        @WithMockUser(username = "sj.dev.np@gmail.com", roles = "ADMIN")
         void addRole_whenRoleNameInvalid_returnsPatternValidationError() throws Exception {
             String invalidRoleJson = """
                 {
@@ -234,7 +259,7 @@ public class UserControllerTest {
                 }
                 """;
 
-            mockMvc.perform(post("/api/user/{userId}/roles", targetUser.getUserId())
+            mockMvc.perform(post("/api/user/{userId}/roles", testUser.getUserId())
                             .contentType(MediaType.APPLICATION_JSON)
                             .content(invalidRoleJson))
                     .andExpect(status().isBadRequest())
@@ -254,18 +279,18 @@ public class UserControllerTest {
     @Nested
     class RemoveRole {
         @Test
-        @WithMockUser(username = "admin@example.com", roles = "ADMIN")
+        @WithMockUser(username = "sj.dev.np@gmail.com", roles = "ADMIN")
         void removeRole_asAdmin_removesAssignedRoleAndReturnsOk() throws Exception {
-            targetUser.getRoles().add(engineerRole);
-            userRepository.save(targetUser);
+            testUser.getRoles().add(engineerRole);
+            userRepository.save(testUser);
 
             RoleRequestDTO request = new RoleRequestDTO("ROLE_ENGINEER");
 
-            mockMvc.perform(delete("/api/user/{userId}/roles", targetUser.getUserId())
+            mockMvc.perform(delete("/api/user/{userId}/roles", testUser.getUserId())
                             .contentType(MediaType.APPLICATION_JSON)
                             .content(objectMapper.writeValueAsString(request)))
                     .andExpect(status().isOk())
-                    .andExpect(jsonPath("$.userId").value(targetUser.getUserId()))
+                    .andExpect(jsonPath("$.userId").value(testUser.getUserId()))
                     .andExpect(jsonPath("$.roles", hasSize(1)))
                     .andExpect(jsonPath("$.roles", hasItem("ROLE_OPERATOR")));
         }
@@ -275,7 +300,7 @@ public class UserControllerTest {
         void removeRole_asNonAdmin_returnsForbidden() throws Exception {
             RoleRequestDTO request = new RoleRequestDTO("ROLE_ENGINEER");
 
-            mockMvc.perform(delete("/api/user/{userId}/roles", targetUser.getUserId())
+            mockMvc.perform(delete("/api/user/{userId}/roles", testUser.getUserId())
                             .contentType(MediaType.APPLICATION_JSON)
                             .content(objectMapper.writeValueAsString(request)))
                     .andExpect(status().isForbidden());
@@ -283,7 +308,7 @@ public class UserControllerTest {
 
         // --- bad-request validation on DELETE /{userId}/roles ---
         @Test
-        @WithMockUser(username = "zeke@gmail.com", roles = "ADMIN")
+        @WithMockUser(username = "sj.dev.np@gmail.com", roles = "ADMIN")
         void removeRole_whenRoleNameInvalid_returnsPatternValidationError() throws Exception {
             String invalidRoleJson = """
                 {
@@ -291,7 +316,7 @@ public class UserControllerTest {
                 }
                 """;
 
-            mockMvc.perform(delete("/api/user/{userId}/roles", targetUser.getUserId())
+            mockMvc.perform(delete("/api/user/{userId}/roles", testUser.getUserId())
                             .contentType(MediaType.APPLICATION_JSON)
                             .content(invalidRoleJson))
                     .andExpect(status().isBadRequest())
@@ -302,11 +327,11 @@ public class UserControllerTest {
         }
 
         @Test
-        @WithMockUser(username = "zeke@gmail.com", roles = "ADMIN")
+        @WithMockUser(username = "sj.dev.np@gmail.com", roles = "ADMIN")
         void removeRole_whenRequestBodyIsEmpty_returnsBadRequest() throws Exception {
             String emptyJson = objectMapper.writeValueAsString(Map.of());  // {}
 
-            mockMvc.perform(delete("/api/user/{userId}/roles", targetUser.getUserId()) // swap delete() for post() or patch() if your controller uses that
+            mockMvc.perform(delete("/api/user/{userId}/roles", testUser.getUserId()) // swap delete() for post() or patch() if your controller uses that
                             .contentType(MediaType.APPLICATION_JSON)
                             .content(emptyJson))
                     .andExpect(status().isBadRequest())
@@ -315,6 +340,45 @@ public class UserControllerTest {
                     .andExpect(jsonPath("$.validationErrors[0].field").value("name"))
                     .andExpect(jsonPath("$.validationErrors[0].code").value("NotBlank"))
                     .andExpect(jsonPath("$.validationErrors[0].message").value("Role is required"));
+        }
+
+        @Test
+        @WithMockUser(username = "sj.dev.np@gmail.com", roles = "ADMIN")
+        void removeRole_whenUserDoesNotHold_theRole_returnsBadRequest() throws Exception {
+            RoleRequestDTO request = new RoleRequestDTO("role_admin");
+
+            mockMvc.perform(delete("/api/user/{userId}/roles", testUser.getUserId())
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content(objectMapper.writeValueAsString(request)))
+                    .andExpect(status().isBadRequest())
+                    .andExpect(jsonPath("$.message").value("User does not have role ROLE_ADMIN"))
+                    .andExpect(jsonPath("$.code").value("ROLE_NOT_ASSIGNED"));
+        }
+
+        @Test
+        @WithMockUser(username = "sj.dev.np@gmail.com", roles = "ADMIN")
+        void removeRole_whenRemove_operatorRole_returnsBadRequest() throws Exception {
+            RoleRequestDTO request = new RoleRequestDTO("role_operator");
+
+            mockMvc.perform(delete("/api/user/{userId}/roles", testUser.getUserId())
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content(objectMapper.writeValueAsString(request)))
+                    .andExpect(status().isBadRequest())
+                    .andExpect(jsonPath("$.message").value("Role operator cannot be removed."))
+                    .andExpect(jsonPath("$.code").value("ROLE_OPERATOR_CANNOT_BE_REMOVED"));
+        }
+
+        @Test
+        @WithMockUser(username = "admin@gmail.com", roles = "ADMIN")
+        void removeRole_whenRemove_lastAdmin_returnsBadRequest() throws Exception {
+            RoleRequestDTO request = new RoleRequestDTO("role_admin");
+
+            mockMvc.perform(delete("/api/user/{userId}/roles", adminEngr.getUserId())
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content(objectMapper.writeValueAsString(request)))
+                    .andExpect(status().isBadRequest())
+                    .andExpect(jsonPath("$.message").value("Cannot remove the last administrator. The system must have at least one active administrator."))
+                    .andExpect(jsonPath("$.code").value("LAST_ADMIN_CANNOT_BE_REMOVED"));
         }
     }
 }

@@ -17,7 +17,7 @@ const RemoveMemberModal = ({ member, teamName, saving, onClose, onConfirm }: Pro
         <ModalFooter
             onCancel={onClose}
             onConfirm={onConfirm}
-            confirmLabel={saving ? "Removing..." : "Remove"}
+            confirmLabel={saving ? "Removing..." : "Confirm"}
             disabled={saving}
             danger
         />

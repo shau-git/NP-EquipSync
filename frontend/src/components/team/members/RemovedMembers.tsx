@@ -17,7 +17,7 @@ const RemovedMembers = ({ members }: { members: TeamMember[] }) => {
                 <ChevronDown size={16} className={`transition-transform ${open ? "rotate-180" : ""}`} />
             </button>
             {open && (
-                <ul className="divide-y divide-slate-100 border-t border-slate-100">
+                <ul aria-label="removed-member-list" className="divide-y divide-slate-100 border-t border-slate-100">
                 {members.map((member) => (
                     <li key={member.userId} className="px-4 py-2.5">
                         <div className="truncate text-sm text-slate-500">{member.name}</div>

@@ -3,7 +3,7 @@ import type { Team } from "../../redux/team/teamSlice.type"
 type Props = { teams: Team[]; selectedId: number; onSelect: (id: number) => void }
 
 const TeamSelector = ({ teams, selectedId, onSelect }: Props) => (
-    <div className="-mx-4 flex gap-2 overflow-x-auto px-4 pb-1 md:mx-0 md:px-0">
+    <div aria-label="team-selector" className="-mx-4 flex gap-2 overflow-x-auto px-4 pb-1 md:mx-0 md:px-0">
         {teams.map((t) => {
             const active = t.teamId === selectedId
             return (

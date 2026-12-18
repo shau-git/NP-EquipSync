@@ -14,6 +14,7 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.security.core.userdetails.UsernameNotFoundException;
 import org.springframework.stereotype.Service;
 
+import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
 import java.util.stream.Collectors;
@@ -25,15 +26,28 @@ public class UserService {
     private final UserRepository userRepo;
     private final RoleService roleService;
     private final UserMapper userMapper;
+    //private final RoleRepository roleRepository;
 
     public User registerUser(String name, String email) {
         // ROLE_OPERATOR is the default role
         final Role defaultUserRole = this.roleService.findRoleByName("ROLE_OPERATOR");
 
+        final Set<Role> rolesToCreated = new HashSet<>();
+
+        rolesToCreated.add(defaultUserRole);
+
+        // If no users exist yet in the database, also grant ROLE_ADMIN to bootstrap the first admin
+        final long totalUser = this.userRepo.count();
+        if (totalUser == 0L) {
+            final Role adminRole = this.roleService.findRoleByName("ROLE_ADMIN");
+            rolesToCreated.add(adminRole);
+        }
+
+        // Create and persist the new user with the assigned roles
         return this.userRepo.save(User.builder()
                 .name(name)
                 .email(email)
-                .roles(Set.of(defaultUserRole))
+                .roles(rolesToCreated)
                 .build());
     }
 

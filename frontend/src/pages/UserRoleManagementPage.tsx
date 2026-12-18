@@ -131,7 +131,7 @@ export default function UserRoleManagementPage() {
             <RoleHeader/>
 
             {/* Search + role filter */}
-            <SearchAndFilterSection search={search} setSearch={setSearch} roleFilter={roleFilter} setRoleFilter={setRoleFilter}/>
+            <SearchAndFilterSection search={search} setSearch={setSearch} roleFilter={roleFilter} setRoleFilter={setRoleFilter} input_id="Search-User"/>
 
             {/* User Table */}
             {status === "loading" && <LoadingScreen  text="Loading users..." />}
@@ -143,18 +143,19 @@ export default function UserRoleManagementPage() {
                 />
             ) : (
                 <TableContainer
-                rows={filtered}
-                columns={userCols}
-                customRowKey="user-"
-                showActions={canManage}
-                renderActions={(user) => (
-                    <button
-                    onClick={() => setSelectedUser(user)}
-                    className="cursor-pointer inline-flex items-center gap-1.5 rounded-lg border border-slate-300 px-3 py-1.5 text-sm text-slate-700 hover:bg-slate-100"
-                    >
-                    <Pencil size={14} />
-                    </button>
-                )}
+                    rows={filtered}
+                    columns={userCols}
+                    customRowKey="user-"
+                    showActions={canManage}
+                    renderActions={(user) => (
+                        <button
+                            name="edit role"
+                            onClick={() => setSelectedUser(user)}
+                            className="cursor-pointer inline-flex items-center gap-1.5 rounded-lg border border-slate-300 px-3 py-1.5 text-sm text-slate-700 hover:bg-slate-100"
+                        >
+                            <Pencil size={14} />
+                        </button>
+                    )}
                 />
             )}
 

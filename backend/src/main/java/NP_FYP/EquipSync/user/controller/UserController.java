@@ -19,10 +19,11 @@ import java.util.List;
 @RequestMapping("/api/user")
 @RequiredArgsConstructor
 @Validated
-public class UserController {
+public class UserController implements UserControllerInterface{
     private final UserService userService;
 
-    @GetMapping("/currentUser")
+    @Override
+    //@GetMapping("/currentUser")
     public ResponseEntity<UserResponseDTO> getCurrentUser(Authentication principal) {
         // principal.getName() is to get the 1st param (email) of UsernamePasswordAuthenticationToken
         // refer to JwtAuthenticationFilter.java // 4. Create authentication token
@@ -31,16 +32,18 @@ public class UserController {
                 .body(userService.getCurrentUser(principal.getName()));
     }
 
-    @GetMapping("/allUser")
+    @Override
+    //@GetMapping("/allUser")
     public ResponseEntity<List<UserResponseDTO>> findAllUser() {
         return ResponseEntity
                 .status(HttpStatus.OK)
                 .body(userService.findAll());
     }
 
+    @Override
     // assign new role
-    @PostMapping("/{userId}/roles")
-    @PreAuthorize("hasRole('ADMIN')")
+    //@PostMapping("/{userId}/roles")
+    //@PreAuthorize("hasRole('ADMIN')")
     public ResponseEntity<UserResponseDTO> addRole(
             @PathVariable @Positive(message = "userId must be positive") Long userId,
             @Valid @RequestBody RoleRequestDTO roleRequestDTO) {
@@ -49,9 +52,10 @@ public class UserController {
                 .body(userService.addRole(userId,roleRequestDTO.name().toUpperCase()));
     }
 
+    @Override
     // Remove a role
-    @DeleteMapping("/{userId}/roles")
-    @PreAuthorize("hasRole('ADMIN')")
+    //@DeleteMapping("/{userId}/roles")
+    //@PreAuthorize("hasRole('ADMIN')")
     public ResponseEntity<UserResponseDTO> removeRole(
             @PathVariable @Positive(message = "userId must be positive") Long userId,
             @Valid @RequestBody RoleRequestDTO roleRequestDTO) {

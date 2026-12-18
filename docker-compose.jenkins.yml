@@ -11,7 +11,7 @@ services:
       - /var/run/docker.sock:/var/run/docker.sock  # Mapping the Docker socket allows Jenkins to run DAST containers and build images
     networks:
       - sonar-jenkins-network # for SAST
-      - juice-shop-net # for DAST
+      - NP-EquipSync-DAST-network # for DAST 
     restart: unless-stopped
 
   # SonarQube Configuration
@@ -31,8 +31,9 @@ services:
 networks:
   sonar-jenkins-network:
     name: sonar-jenkins-network
-  juice-shop-net:
-    name: juice-shop-net
+  NP-EquipSync-DAST-network:
+    name: NP-EquipSync-DAST-network 
+
 
 volumes:
   jenkins_home:

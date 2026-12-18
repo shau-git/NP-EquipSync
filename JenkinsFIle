@@ -1,0 +1,169 @@
+pipelin{
+    agent any
+
+    environment {
+
+        PROJECT_NAME='NP-EquipSync'
+        
+        // Docker Hub Credentials & Config (Make sure to add 'dockerhub-credentials' in Jenkins credentials)
+        DOCKERHUB_CREDENTIALS = credentials('dockerhub-credentials')
+        DOCKERHUB_NAMESPACE = 'your-dockerhub-username' // Change to your Docker Hub username/org
+
+        // App names / Images
+        BACKEND_IMAGE_NAME = 'backend'
+        FRONTEND_IMAGE_NAME = 'frontend'
+
+        // SAST - SonarQube (have another docker container)
+        SONAR_TOKEN = credentials('sonarqube-token')
+        BUILD_NUMBER = "${env.BUILD_NUMBER}"
+        SONAR_PROJECT_KEY = 'NP-EquipSync'
+        SONAR_PROJECT_NAME = 'NP-EquipSync'
+
+        // SCA - Snyk  (download and execute the script for a website)
+        SNYK_BIN_PATH = '/var/jenkins_home/bin/snyk'
+        REPO_URL = 'https://github.com/shau-git/NP-EquipSync.git' // Update with your repo
+
+        // DAST   (will run the DAST docker container during running stage and remove it after completed scanning, you can see the container in docker host)
+        DAST_NETWORK = "sonar-jenkins-network"
+        REPORT_VOL = "security-reports-vol"
+        APP_NAME = "localhost"
+        //TARGET_URL = "http://${APP_NAME}:${}"
+    }
+
+    stages{
+        stage('Checkout') {
+            steps {
+                echo "=== Cleaning workspace ==="
+                cleanWs() 
+                echo '=== Checking out source code ==='
+                git url: "${REPO_URL}", branch: 'main'
+                sh 'ls -la'
+            }
+        }
+
+        stage('Unit Tests') {
+            steps {
+                script {
+                    echo "=========================================="
+                    echo "Running Backend Unit Tests (Maven)..."
+                    echo "=========================================="
+                    dir('backend') {
+                        sh "./mvnw test -Dtest='!*ControllerTest'"
+                    }
+                }
+            }
+        }
+
+        stage('Integration Tests') {
+            steps {
+                script {
+                    echo "=========================================="
+                    echo "Running Integration Tests (Maven)..."
+                    echo "=========================================="
+                    dir('backend') {
+                        sh "./mvnw test -Dtest='*ControllerTest'"
+                    }
+                }
+            }
+        }
+
+        stage('SCA - Frontend & Backend (Snyk)') {
+            steps {
+                script {
+                    def SNYK_BIN_PATH = '/var/jenkins_home/bin/snyk'
+
+                    withCredentials([string(credentialsId: 'snyk-token', variable: 'SNYK_TOKEN')]) {
+                        // 1. Setup & Install (Snyk CLI persisted once; no npm install needed for lockfile scan)
+                        echo "=== [1/4] Setup & Install ==="
+                        sh """
+                            mkdir -p reports /var/jenkins_home/bin
+                            if [ ! -x "${SNYK_BIN_PATH}" ]; then
+                                curl -Lo /tmp/snyk https://static.snyk.io/cli/latest/snyk-linux
+                                chmod +x /tmp/snyk
+                                mv /tmp/snyk "${SNYK_BIN_PATH}"
+                            fi
+                        """
+
+                        // 2. Scanning (Frontend directly via lockfile; Backend inside one Maven container)
+                        // Line 1 ( > reports/snyk-frontend.json || true): Redirects output into the file, so the console log stays quiet and you get a clean JSON artifact. 
+                        // Line 2 (no >): Prints the summary table straight into the build log so you can read it at a glance without opening the JSON file.
+                        echo "=== [2/4] Scanning ==="
+                        sh """
+                             
+                            "${SNYK_BIN_PATH}" test --file=frontend/package-lock.json --severity-threshold=high --json > reports/snyk-frontend.json || true
+                            "${SNYK_BIN_PATH}" test --file=frontend/package-lock.json --severity-threshold=high || true
+
+                            docker run --rm \
+                            -v "${WORKSPACE}:/workspace" \
+                            -v maven-repo:/root/.m2 \
+                            -w /workspace/backend \
+                            -e SNYK_TOKEN="${SNYK_TOKEN}" \
+                            maven:3.9-eclipse-temurin-21 \
+                            bash -c '
+                                set -e
+                                mvn -B -q dependency:resolve
+                                curl -sL https://static.snyk.io/cli/latest/snyk-linux -o /tmp/snyk
+                                chmod +x /tmp/snyk
+                                /tmp/snyk test --file=pom.xml --severity-threshold=high --json > /workspace/reports/snyk-backend.json || true
+                                /tmp/snyk test --file=pom.xml --severity-threshold=high || true
+                            '
+                        """
+
+                        // 3. Push Result to Snyk Dashboard
+                        echo "=== [3/4] Push Result to Snyk Dashboard ==="
+                        sh """
+                            "${SNYK_BIN_PATH}" monitor --file=frontend/package-lock.json \
+                            --project-name="${PROJECT_NAME}-frontend" \
+                            --remote-repo-url="${REPO_URL}" || true
+
+                            docker run --rm \
+                            -v "${WORKSPACE}:/workspace" \
+                            -v maven-repo:/root/.m2 \
+                            -w /workspace/backend \
+                            -e SNYK_TOKEN="${SNYK_TOKEN}" \
+                            maven:3.9-eclipse-temurin-21 \
+                            bash -c '
+                                set -e
+                                curl -sL https://static.snyk.io/cli/latest/snyk-linux -o /tmp/snyk
+                                chmod +x /tmp/snyk
+                                /tmp/snyk monitor --file=pom.xml \
+                                --project-name="${PROJECT_NAME}-backend" \
+                                --remote-repo-url="${REPO_URL}" || true
+                            '
+                        """
+                    }
+
+                    // 4. Generate Artifacts
+                    echo "=== [4/4] Generate Artifacts ==="
+                    sh '''
+                        FE_COUNT=$(grep -c '"severity":' reports/snyk-frontend.json 2>/dev/null || echo 0)
+                        BE_COUNT=$(grep -c '"severity":' reports/snyk-backend.json 2>/dev/null || echo 0)
+
+                        {
+                            echo "=== Security SCA Summary ==="
+                            echo "Build Number: ${BUILD_NUMBER}"
+                            echo "Date: $(date)"
+                            echo "Frontend High/Critical entries: ${FE_COUNT}"
+                            echo "Backend High/Critical entries: ${BE_COUNT}"
+                        } > reports/security-summary.txt
+                    '''
+
+                    archiveArtifacts artifacts: 'reports/*.txt,reports/*.json', fingerprint: true
+                }
+            }
+        }
+
+    }
+
+    post {
+        always {
+            echo '=== Pipeline Complete ==='
+        }
+        success {
+            echo '✅ Pipeline passed successfully with all tests and deployment complete!'
+        }
+        failure {
+            echo '❌ Pipeline failed during testing phases.'
+        }
+    }
+}

@@ -101,10 +101,10 @@ public class SecurityConfig {
                 )
                 // 5. Handle Google OAuth2 login & redirect with JWT, executed in OAuth2LoginAuthenticationFilter
                 .oauth2Login(oauth2 -> oauth2
-//                        .authorizationEndpoint(authorization -> authorization
-//                                .authorizationRequestResolver(
-//                                        authorizationRequestResolver(this.clientRegistrationRepository))
-//                        )
+                        .authorizationEndpoint(authorization -> authorization
+                                .authorizationRequestResolver(
+                                        authorizationRequestResolver(this.clientRegistrationRepository))
+                        )
                         .userInfoEndpoint(userInfo -> userInfo.oidcUserService(customOidcUserService))
                         .successHandler(oAuth2SuccessHandler)
                 )

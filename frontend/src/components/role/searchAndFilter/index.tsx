@@ -9,23 +9,15 @@ type SearchAndFilterSectionProp = {
     setSearch: (e: string) => void, 
     roleFilter: RoleFilter; 
     setRoleFilter: (e:RoleFilter) => void
+    input_id: string;
 }
 
-const SearchAndFilterSection = ({search, setSearch, roleFilter, setRoleFilter }: SearchAndFilterSectionProp) => {
+const SearchAndFilterSection = ({search, setSearch, roleFilter, setRoleFilter , input_id}: SearchAndFilterSectionProp) => {
     return (
         <section className="flex flex-col gap-3 md:flex-row">
 
             {/* Search Bar */}
-            {/* <div className="relative w-full md:w-72">
-                <input
-                    placeholder="Search name or email"
-                    value={search}
-                    onChange={(e) => setSearch(e.target.value)}
-                    className="w-full rounded-full border border-slate-300 bg-white py-2 pl-4 pr-10 text-sm outline-none focus:border-blue-400 focus:ring-2 focus:ring-blue-100"
-                />
-                <Search size={16} className="absolute right-4 top-1/2 -translate-y-1/2 text-slate-400" />
-            </div> */}
-            <SearchInput value={search} onChange={setSearch} />
+            <SearchInput value={search} onChange={setSearch} input_id={input_id}/>
 
 
             {/* Filter Role DropDown Button */}

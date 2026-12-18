@@ -2,6 +2,8 @@ package NP_FYP.EquipSync.team.integration;
 
 import NP_FYP.EquipSync.Role.Role;
 import NP_FYP.EquipSync.Role.repo.RoleRepository;
+import NP_FYP.EquipSync.common.exception.BusinessException;
+import NP_FYP.EquipSync.common.exception.ErrorCode;
 import NP_FYP.EquipSync.team.DTO.TeamMemberRequestDTO;
 import NP_FYP.EquipSync.team.DTO.TeamRequestDTO;
 import NP_FYP.EquipSync.team.Team;
@@ -54,9 +56,11 @@ public class TeamControllerTest {
 
     private Role engineerRole;
     private Role operatorRole;
+
     private User engineerUser;
     private User operatorUser_1;
     private User operatorUser_2;
+
     private Team existingTeam_1;
     private Team existingTeam_2;
 
@@ -68,32 +72,24 @@ public class TeamControllerTest {
         operatorRole = roleRepository.findByName("ROLE_OPERATOR")
                 .orElseGet(() -> roleRepository.save(role("ROLE_OPERATOR")));
 
-        engineerUser = userRepository.save(
-                user(null, "Erwin Smith", "erwin@gmail.com", engineerRole, operatorRole)
-        );
-        operatorUser_1 = userRepository.save(
-                user(null, "Hange Zoe", "hange@gmail.com", operatorRole)
-        );
-        operatorUser_2 = userRepository.save(
-                user(null, "Levi Ackerman", "levi@gmail.com", operatorRole)
-        );
+        engineerUser = userRepository.findByEmailIgnoreCase("sj.dev.np@gmail.com")
+                .orElseGet(() -> userRepository.save(user(null, "SJ-DEV", "sj.dev.np@gmail.com", operatorRole, engineerRole)));
+
+        operatorUser_1 = userRepository.findByEmailIgnoreCase("jojo@gmail.com")
+                .orElseGet(() -> userRepository.save(user(null, "Johnny Joestar", "jojo@gmail.com", operatorRole)));
+
+        operatorUser_2 = userRepository.findByEmailIgnoreCase("gyro@gmail.com")
+                .orElseGet(() -> userRepository.save(user(null, "Gyro Zeppeli", "gyro@gmail.com", operatorRole)));
 
         // Create a baseline team via service/fixture setup or save directly
 
         // baseline team 1
-        Team team_1 = team(null, "Survey Corps", engineerUser.getEmail());
-        // add team member
-        team_1.addMember(member(null, engineerUser, team_1, false));
-        team_1.addMember(member(null, operatorUser_1, team_1, false));
-        existingTeam_1 = teamRepository.save(team_1);
+        existingTeam_1 = teamRepository.findByName("Team A")
+                .orElseThrow(() -> new BusinessException(ErrorCode.TEAM_NAME_NOT_FOUND, "Team A"));
 
         // baseline team 2
-        Team team_2 = team(null, "Team A", engineerUser.getEmail());
-        team_2.addMember(member(null, engineerUser, team_2, false)); // add team owner
-        existingTeam_2 = teamRepository.save(team_2);
-
-
-
+        existingTeam_2 = teamRepository.findByName("Team B")
+                .orElseThrow(() -> new BusinessException(ErrorCode.TEAM_NAME_NOT_FOUND, "Team B"));
     }
 
 
@@ -103,15 +99,15 @@ public class TeamControllerTest {
     class GetAllTeams {
 
         @Test
-        @WithMockUser(username = "erwin@gmail.com")
+        @WithMockUser(username = "gyro@gmail.com")
         void getAllTeams_whenAuthenticated_returnsTeamsSortedByName() throws Exception {
             mockMvc.perform(get("/api/team/getAllTeams")
                             .accept(MediaType.APPLICATION_JSON))
                     .andExpect(status().isOk())
                     .andExpect(jsonPath("$", hasSize(2)))
                     // Confirm exact DTO field names in TeamResponseDTO (e.g., $.name / $.teamId)
-                    .andExpect(jsonPath("$[0].name").value("Survey Corps"))
-                    .andExpect(jsonPath("$[1].name").value("Team A"));
+                    .andExpect(jsonPath("$[0].name").value("Team A"))
+                    .andExpect(jsonPath("$[1].name").value("Team B"));
         }
 
 
@@ -127,18 +123,18 @@ public class TeamControllerTest {
     @Nested
     class GetYourTeam {
         @Test
-        @WithMockUser(username = "hange@gmail.com")
+        @WithMockUser(username = "jojo@gmail.com")
         void getYourTeam_whenAuthenticated_returnsTeamsSortedByName() throws Exception {
             mockMvc.perform(get("/api/team/getYourTeam")
                             .accept(MediaType.APPLICATION_JSON))
                     .andExpect(status().isOk())
                     .andExpect(jsonPath("$", hasSize(1)))
                     // Confirm exact DTO field names in TeamResponseDTO (e.g., $.name / $.teamId)
-                    .andExpect(jsonPath("$[0].name").value("Survey Corps"));
+                    .andExpect(jsonPath("$[0].name").value("Team A"));
         }
 
         @Test
-        @WithMockUser(username = "levi@gmail.com")
+        @WithMockUser(username = "diego@gmail.com")
         void getYourTeam_whenUserNotJoining_any_team_returnsEmptyList() throws Exception {
             mockMvc.perform(get("/api/team/getYourTeam")
                             .accept(MediaType.APPLICATION_JSON))
@@ -149,12 +145,11 @@ public class TeamControllerTest {
 
     // ************************************ createTeam ************************************
     // --- POST /api/team ---
-
     @Nested
     class CreateTeam {
 
         @Test
-        @WithMockUser(username = "erwin@gmail.com", roles="ENGINEER")
+        @WithMockUser(username = "sj.dev.np@gmail.com", roles="ENGINEER")
         void createTeam_asEngineer_createsTeamAndReturnsCreated() throws Exception {
             TeamRequestDTO request = teamRequestDTO("Scout Regiment");
             mockMvc.perform(post("/api/team")
@@ -168,7 +163,7 @@ public class TeamControllerTest {
 
 
         @Test
-        @WithMockUser(username = "levi@gmail.com")
+        @WithMockUser(username = "jojo@gmail.com")
         void createTeam_asNonEngineer_returnsForbidden() throws Exception {
             TeamRequestDTO request = teamRequestDTO("Scout Regiment");
 
@@ -180,21 +175,21 @@ public class TeamControllerTest {
         }
 
         @Test
-        @WithMockUser(username = "erwin@gmail.com",  roles="ENGINEER")
+        @WithMockUser(username = "sj.dev.np@gmail.com",  roles="ENGINEER")
         void createTeam_whenDuplicateName_returnsConflict() throws Exception {
-            TeamRequestDTO request = teamRequestDTO("Survey Corps");
+            TeamRequestDTO request = teamRequestDTO("Team A");
 
             mockMvc.perform(post("/api/team")
                             .contentType(MediaType.APPLICATION_JSON)
                             .content(objectMapper.writeValueAsString(request)))
                     // Confirm HTTP status mapped for ErrorCode.TEAM_NAME_ALREADY_EXISTS in your handler
                     .andExpect(status().isConflict())
-                    .andExpect(jsonPath("$.message").value("Team already exists with name: Survey Corps"))
+                    .andExpect(jsonPath("$.message").value("Team already exists with name: Team A"))
                     .andExpect(jsonPath("$.code").value("TEAM_NAME_ALREADY_EXISTS"));
         }
 
         @Test
-        @WithMockUser(username = "erwin@gmail.com", roles = "ENGINEER")
+        @WithMockUser(username = "sj.dev.np@gmail.com", roles = "ENGINEER")
         void createTeam_whenMalformedJson_returnsBadRequest() throws Exception {
             String malformedJson = "{ \"name\": \"Scout Regiment\" ";
 
@@ -208,7 +203,7 @@ public class TeamControllerTest {
         }
 
         @Test
-        @WithMockUser(username = "erwin@gmail.com", roles = "ENGINEER")
+        @WithMockUser(username = "sj.dev.np@gmail.com", roles = "ENGINEER")
         void createTeam_whenEmptyBody_returnsBadRequest() throws Exception {
             mockMvc.perform(post("/api/team")
                             .contentType(MediaType.APPLICATION_JSON)
@@ -220,7 +215,7 @@ public class TeamControllerTest {
         }
 
         @Test
-        @WithMockUser(username = "erwin@gmail.com", roles = "ENGINEER")
+        @WithMockUser(username = "sj.dev.np@gmail.com", roles = "ENGINEER")
         void createTeam_whenNameIsBlank_returnsValidationFailed() throws Exception {
             String blankNameJson = """
                     {
@@ -243,11 +238,11 @@ public class TeamControllerTest {
     class AddTeamMember {
 
         @Test
-        @WithMockUser(username = "erwin@gmail.com", roles = "ENGINEER")
+        @WithMockUser(username = "sj.dev.np@gmail.com", roles = "ENGINEER")
         void addTeamMember_asEngineer_addsMemberAndReturnsCreated() throws Exception {
             TeamMemberRequestDTO request = new TeamMemberRequestDTO(operatorUser_2.getUserId());
 
-            mockMvc.perform(post("/api/team/{teamId}/member", existingTeam_1.getTeamId())
+            mockMvc.perform(post("/api/team/{teamId}/member", existingTeam_2.getTeamId())
                             .contentType(MediaType.APPLICATION_JSON)
                             .content(objectMapper.writeValueAsString(request)))
                     .andExpect(status().isCreated())
@@ -258,7 +253,7 @@ public class TeamControllerTest {
         }
 
         @Test
-        @WithMockUser(username = "levi@gmail.com", roles = "OPERATOR")
+        @WithMockUser(username = "gyro@gmail.com", roles = "OPERATOR")
         void addTeamMember_asNonEngineer_returnsForbidden() throws Exception {
             TeamMemberRequestDTO request = new TeamMemberRequestDTO(operatorUser_1.getUserId());
 
@@ -269,7 +264,7 @@ public class TeamControllerTest {
         }
 
         @Test
-        @WithMockUser(username = "erwin@gmail.com", roles = "ENGINEER")
+        @WithMockUser(username = "sj.dev.np@gmail.com", roles = "ENGINEER")
         void addTeamMember_withNonPositiveTeamId_in_url_returnsBadRequest() throws Exception {
             TeamMemberRequestDTO request = new TeamMemberRequestDTO(operatorUser_1.getUserId());
 
@@ -283,9 +278,9 @@ public class TeamControllerTest {
         }
 
         @Test
-        @WithMockUser(username = "erwin@gmail.com", roles = "ENGINEER")
+        @WithMockUser(username = "sj.dev.np@gmail.com", roles = "ENGINEER")
         void addTeamMember_whenProvide_NegativeUserId_on_reqBody_returnsValidationError() throws Exception {
-            TeamMemberRequestDTO request = new TeamMemberRequestDTO(-1L);
+            TeamMemberRequestDTO request = new TeamMemberRequestDTO(0L);
 
             mockMvc.perform(post("/api/team/{teamId}/member", existingTeam_1.getTeamId())
                             .contentType(MediaType.APPLICATION_JSON)
@@ -298,7 +293,7 @@ public class TeamControllerTest {
         }
 
         @Test
-        @WithMockUser(username = "erwin@gmail.com", roles = "ENGINEER")
+        @WithMockUser(username = "sj.dev.np@gmail.com", roles = "ENGINEER")
         void addTeamMember_whenProvide_notFoundUserId_on_reqBody_returnsNotFoundError() throws Exception {
             TeamMemberRequestDTO request = new TeamMemberRequestDTO(100L);
 
@@ -306,12 +301,12 @@ public class TeamControllerTest {
                             .contentType(MediaType.APPLICATION_JSON)
                             .content(objectMapper.writeValueAsString(request)))
                     .andExpect(status().isNotFound())
-                    .andExpect(jsonPath("$.message").value("User not found with id 100"))
+                    .andExpect(jsonPath("$.message").value("User not found with id 100" ))
                     .andExpect(jsonPath("$.code").value("USER_NOT_FOUND"));
         }
 
         @Test
-        @WithMockUser(username = "erwin@gmail.com", roles = "ENGINEER")
+        @WithMockUser(username = "sj.dev.np@gmail.com", roles = "ENGINEER")
         void addTeamMember_whenProvide_notFoundTeamId_on_url_returnsNotFoundError() throws Exception {
             TeamMemberRequestDTO request = new TeamMemberRequestDTO(operatorUser_2.getUserId());
 
@@ -324,7 +319,7 @@ public class TeamControllerTest {
         }
 
         @Test
-        @WithMockUser(username = "erwin@gmail.com", roles = "ENGINEER")
+        @WithMockUser(username = "sj.dev.np@gmail.com", roles = "ENGINEER")
         void addTeamMember_whenBodyEmpty_returnsNotNullValidationError() throws Exception {
             String emptyJson = objectMapper.writeValueAsString(Map.of());
 
@@ -339,7 +334,7 @@ public class TeamControllerTest {
         }
 
         @Test
-        @WithMockUser(username = "erwin@gmail.com", roles = "ENGINEER")
+        @WithMockUser(username = "sj.dev.np@gmail.com", roles = "ENGINEER")
         void addTeamMember_whenAlreadyActiveMember_returnsConflictOrBadRequest() throws Exception {
             TeamMemberRequestDTO request = new TeamMemberRequestDTO(operatorUser_1.getUserId());
 
@@ -359,6 +354,75 @@ public class TeamControllerTest {
     // --- DELETE /api/team/{teamId}/member ---
     @Nested
     class RemoveTeamMember {
-        
+        @Test
+        @WithMockUser(username = "sj.dev.np@gmail.com", roles = "ENGINEER")
+        void removeTeamMember_asEngineer_removesMemberAndReturnsOk() throws Exception {
+            TeamMemberRequestDTO addRequest = new TeamMemberRequestDTO(operatorUser_1.getUserId());
+
+            mockMvc.perform(delete("/api/team/{teamId}/member", existingTeam_1.getTeamId())
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content(objectMapper.writeValueAsString(addRequest)))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.teamMember.removed[*].email", hasItem(operatorUser_1.getEmail())))
+                    .andExpect(jsonPath("$.teamMember.active[*].email", not(hasItem(operatorUser_1.getEmail()))))
+                    .andExpect(jsonPath("$.message").value("Member removed from team successfully"));
+        }
+
+        @Test
+        @WithMockUser(username = "jojo@gmail.com", roles = "OPERATOR")
+        void removeTeamMember_asNonEngineer_returnsForbidden() throws Exception {
+            TeamMemberRequestDTO request = new TeamMemberRequestDTO(engineerUser.getUserId());
+
+            mockMvc.perform(delete("/api/team/{teamId}/member", existingTeam_1.getTeamId())
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content(objectMapper.writeValueAsString(request)))
+                    .andExpect(status().isForbidden());
+        }
+
+        // // // //
+        @Test
+        @WithMockUser(username = "sj.dev.np@gmail.com", roles = "ENGINEER")
+        void removeTeamMember_withNonPositiveTeamId_returnsBadRequest() throws Exception {
+            TeamMemberRequestDTO request = new TeamMemberRequestDTO(operatorUser_1.getUserId());
+
+            mockMvc.perform(delete("/api/team/{teamId}/member", 0L)
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content(objectMapper.writeValueAsString(request)))
+                    .andExpect(status().isBadRequest())
+                    .andExpect(jsonPath("$.code").value("VALIDATION_FAILED"))
+                    .andExpect(jsonPath("$.validationErrors[0].field").value("teamId"))
+                    .andExpect(jsonPath("$.validationErrors[0].code").value("Positive"))
+                    .andExpect(jsonPath("$.validationErrors[0].message").value("teamId must be positive"));
+        }
+
+
+        @Test
+        @WithMockUser(username = "sj.dev.np@gmail.com", roles = "ENGINEER")
+        void removeTeamMember_whenMemberNotInTeam_returnsNotFoundOrBadRequest() throws Exception {
+            TeamMemberRequestDTO request = new TeamMemberRequestDTO(operatorUser_2.getUserId());
+
+            mockMvc.perform(delete("/api/team/{teamId}/member", existingTeam_2.getTeamId())
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content(objectMapper.writeValueAsString(request)))
+                    // Confirm HTTP status mapped for ErrorCode.TEAM_MEMBER_NOT_EXISTS
+                    .andExpect(status().isNotFound())
+                    .andExpect(jsonPath("$.message").value(operatorUser_2.getEmail() + " (user_id: "+ operatorUser_2.getUserId() + ") is not in Team " + existingTeam_2.getName()))
+                    .andExpect(jsonPath("$.code").value("TEAM_MEMBER_NOT_EXISTS"));
+        }
+
+        @Test
+        @WithMockUser(username = "sj.dev.np@gmail.com", roles = "ENGINEER")
+        void removeTeamMember_whenBodyEmpty_returnsNotNullValidationError() throws Exception {
+            String emptyJson = objectMapper.writeValueAsString(Map.of());
+
+            mockMvc.perform(delete("/api/team/{teamId}/member", existingTeam_2.getTeamId())
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content(emptyJson))
+                    .andExpect(status().isBadRequest())
+                    .andExpect(jsonPath("$.code").value("VALIDATION_FAILED"))
+                    .andExpect(jsonPath("$.validationErrors[0].field").value("userId"))
+                    .andExpect(jsonPath("$.validationErrors[0].code").value("NotNull"))
+                    .andExpect(jsonPath("$.validationErrors[0].message").value("userId is required"));
+        }
     }
 }

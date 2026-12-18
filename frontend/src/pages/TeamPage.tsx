@@ -133,7 +133,7 @@ export default function TeamPage() {
                         <TeamSelector teams={teams} selectedId={team.teamId} onSelect={handleSelect} />
                     )}
                     <TeamInfo team={team} canManage={canManage} onAdd={openAdd} />
-                    <SearchInput value={search} onChange={setSearch} />
+                    <SearchInput value={search} onChange={setSearch} input_id="Search-TeamMember"/>
 
                     {filtered.length === 0 ? (
                         <EmptyState

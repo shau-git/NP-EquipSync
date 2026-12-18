@@ -19,7 +19,7 @@ public enum ErrorCode {
     TEAM_NAME_NOT_FOUND("TEAM_NAME_NOT_FOUND", "Team not found with name: %s", HttpStatus.NOT_FOUND),
     TEAM_NAME_ALREADY_EXISTS("TEAM_NAME_ALREADY_EXISTS", "Team already exists with name: %s", HttpStatus.CONFLICT),
     TEAM_MEMBER_ALREADY_EXISTS("TEAM_MEMBER_ALREADY_EXISTS","User %s (user_id: %s) already exists in Team %s (team_id: %s)" , HttpStatus.CONFLICT),
-    TEAM_MEMBER_NOT_EXISTS("TEAM_MEMBER_NOT_EXISTS","%s (user_id: %s) is not in Team %s" , HttpStatus.BAD_REQUEST),
+    TEAM_MEMBER_NOT_EXISTS("TEAM_MEMBER_NOT_EXISTS","%s (user_id: %s) is not in Team %s" , HttpStatus.NOT_FOUND),
     UsernameNotFound("UsernameNotFound", "Username not found", HttpStatus.BAD_REQUEST),
     USER_NOT_FOUND("USER_NOT_FOUND", "User not found with id %s", HttpStatus.NOT_FOUND);
 

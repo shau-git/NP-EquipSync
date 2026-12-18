@@ -54,8 +54,6 @@ public class UserRepoTest {
 
         @Test
         void findByEmailIgnoreCase_should_return_empty_when_email_does_not_exist() {
-            // --- given ---
-            userRepoTest.save(user(null, "Johnny", "jojo@gmail.com"));
 
             // --- when ---
             Optional<User> result = userRepoTest.findByEmailIgnoreCase("missing@gmail.com");

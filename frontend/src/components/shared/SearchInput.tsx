@@ -6,6 +6,7 @@ type Props = {
     placeholder?: string
     className?: string   // wrapper width; the default suits the pages
     autoFocus?: boolean
+    input_id: string
 }
 
 const SearchInput = ({
@@ -14,9 +15,11 @@ const SearchInput = ({
     placeholder = "Search name or email",
     className = "w-full md:w-72", 
     autoFocus,
+    input_id
 }: Props) => (
     <div className={`relative ${className}`}>
         <input
+            id={input_id}
             autoFocus={autoFocus}
             placeholder={placeholder}
             value={value}

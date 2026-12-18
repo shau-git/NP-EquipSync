@@ -1,24 +1,35 @@
 {
   "roles": ["ROLE_ADMIN", "ROLE_OPERATOR", "ROLE_ENGINEER", "ROLE_OVEN_MANAGER"],
   "users": [
-    { "name": "Mei Lian", "email": "meilian@gmail.com", "roles": ["ROLE_OPERATOR"] },
-    { "name": "Sheck", "email": "sheck@gmail.com", "roles": ["ROLE_OPERATOR", "ROLE_ENGINEER"] },
-    { "name": "You Zu" , "email": "youzu@gmail.com", "roles": ["ROLE_OPERATOR", "ROLE_OVEN_MANAGER"] },
-    { "name": "Shau Jie K", "email": "k.shaujie@gmail.com", "roles": ["ROLE_OPERATOR", "ROLE_ADMIN","ROLE_ENGINEER"] }
+    { "name": "NP-FSD" , "email": "np.fsd.equipsync@gmail.com", "roles": ["ROLE_OPERATOR", "ROLE_OVEN_MANAGER"] },
+    { "name": "SJ-DEV", "email": "sj.dev.np@gmail.com", "roles": ["ROLE_OPERATOR", "ROLE_ADMIN","ROLE_ENGINEER"] },
+    { "name": "Johnny Joestar", "email": "jojo@gmail.com", "roles": ["ROLE_OPERATOR"] },
+    { "name": "Gyro Zeppeli", "email": "gyro@gmail.com", "roles": ["ROLE_OPERATOR", "ROLE_OVEN_MANAGER"] },
+    { "name": "Diego Brando", "email": "diego@gmail.com", "roles": ["ROLE_OPERATOR"] }
   ],
   "teams": [
     {
-      "name": "Writing System Lab",
+      "name": "Team A",
+      "createdDate": "2026-03-15",
+      "createdBy": "sj.dev.np@gmail.com",
+      "lastModifiedDate": "2026-06-20",
+      "lastModifiedBy": "sj.dev.np@gmail.com",
       "members": [
-        { "email": "k.shaujie@gmail.com", "removed": false },
-        { "email": "meilian@gmail.com", "removed": false },
-        { "email": "sheck@gmail.com", "removed": true }
+        { "email": "sj.dev.np@gmail.com", "removed": false },
+        { "email": "jojo@gmail.com", "removed": false },
+        { "email": "gyro@gmail.com", "removed": false },
+        { "email": "np.fsd.equipsync@gmail.com", "removed": true }
       ]
     },
     {
-      "name": "Environmental Oven Ops",
+      "name": "Team B",
+      "createdDate": "2026-04-01",
+      "createdBy": "sj.dev.np@gmail.com",
+      "lastModifiedDate": "2026-04-01",
+      "lastModifiedBy": "sj.dev.np@gmail.com",
       "members": [
-        { "email": "youzu@gmail.com", "removed": false }
+        { "email": "sj.dev.np@gmail.com", "removed": false },
+        { "email": "np.fsd.equipsync@gmail.com", "removed": false }
       ]
     }
   ]

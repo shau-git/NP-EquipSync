@@ -10,13 +10,13 @@ const LoadingScreen = ({ fullScreen = true, text = "Loading..." }: Props) => (
     className={
       fullScreen
         // z-[100] is above the sidebar/bottom bar (z-40) and the modals (z-50)
-        ? "fixed inset-0 z-[100] flex flex-col items-center justify-center gap-4 bg-slate-100"
+        ? "fixed inset-0 z-100 flex flex-col items-center justify-center gap-4 bg-slate-100"
         : "flex flex-col items-center justify-center gap-3 rounded-2xl bg-white p-8 shadow-sm ring-1 ring-slate-200"
     }
   >
-    {fullScreen && (
+    {/* {fullScreen && (
       <div className="text-xl font-semibold tracking-wide text-slate-800">EQUIPSYNC</div>
-    )}
+    )} */}
 
     {/* spinner: grey ring with one blue edge that rotates */}
     <div className="h-10 w-10 animate-spin rounded-full border-4 border-slate-200 border-t-blue-500" />

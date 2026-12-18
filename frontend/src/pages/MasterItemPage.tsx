@@ -88,7 +88,7 @@ export default function MasterItemPage() {
 	return (
 		<>
 			<MasterItemHeader canManage={canCreate} onCreate={() => setFormTarget({ mode: "create" })} />
-			<SearchInput value={search} onChange={setSearch} placeholder="Search code, name, type or family" />
+			<SearchInput value={search} onChange={setSearch} placeholder="Search code, name, type or family" input_id="Search-MasterItem"/>
 
 			{status === "loading" && <LoadingScreen fullScreen={false} text="Loading items..." />}
 

@@ -9,6 +9,7 @@ import NP_FYP.EquipSync.user.User;
 import NP_FYP.EquipSync.user.mapper.UserMapper;
 import NP_FYP.EquipSync.user.repo.UserRepository;
 import NP_FYP.EquipSync.user.service.UserService;
+import lombok.extern.slf4j.Slf4j;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.api.*;
@@ -28,7 +29,7 @@ import static org.mockito.BDDMockito.given;
 import static org.mockito.BDDMockito.willReturn;
 import static org.mockito.Mockito.*;
 import static NP_FYP.EquipSync.TestFixtures.*;
-
+@Slf4j
 @ExtendWith(MockitoExtension.class)
 public class UserServiceTest {
 
@@ -60,6 +61,51 @@ public class UserServiceTest {
             given(roleService.findRoleByName("ROLE_OPERATOR"))
                     .willReturn(operatorRole);
 
+            given(userRepoTest.count())
+                    .willReturn(1L);
+
+            // willAnswer() computes the return value dynamically at runtime instead of returning a fixed object;
+            // here it returns the first argument (index 0) passed into save() so the test gets the same User back.
+            given(userRepoTest.save(any(User.class)))
+                    .willAnswer(invocation -> invocation.getArgument(0));
+
+            // --- when ---
+            User savedUser = userServiceTest.registerUser(expectedName,expectedEmail );
+
+            // --- then ---
+            assertNotNull(savedUser);
+
+            assertAll("Saved user fields",
+                    () -> assertEquals(expectedUser.getEmail(), savedUser.getEmail()),
+                    () -> assertEquals(expectedUser.getName(), savedUser.getName()),
+                    () -> assertEquals(expectedUser.getAuthorities(), savedUser.getAuthorities())
+            );
+
+            //assertEquals(expectedUser.getAuthorities(), savedUser.getAuthorities());
+            // Use any(User.class) because registerUser() builds a new User instance internally,
+            // so matching a specific test instance would fail without custom equals()/hashCode().
+            verify(userRepoTest, times(1)).save(any(User.class));
+            verify(roleService, never()).findRoleByName("ROLE_ADMIN");
+        }
+
+        @Test
+        void registerUser_should_save_and_assign_adminRole_for_first_new_user() {
+            // --- given ---
+            String expectedEmail = "jojo@gmail.com";
+            String expectedName = "Johnny Joestar";
+            Role operatorRole = role("ROLE_OPERATOR");
+            Role adminRole = role("ROLE_ADMIN");
+            User expectedUser = user(101L, expectedName, expectedEmail, operatorRole, adminRole);
+
+            given(roleService.findRoleByName("ROLE_OPERATOR"))
+                    .willReturn(operatorRole);
+
+            given(userRepoTest.count())
+                    .willReturn(0L);
+
+            given(roleService.findRoleByName("ROLE_ADMIN"))
+                    .willReturn(adminRole);
+
             // willAnswer() computes the return value dynamically at runtime instead of returning a fixed object;
             // here it returns the first argument (index 0) passed into save() so the test gets the same User back.
             given(userRepoTest.save(any(User.class)))
@@ -78,6 +124,7 @@ public class UserServiceTest {
             // Use any(User.class) because registerUser() builds a new User instance internally,
             // so matching a specific test instance would fail without custom equals()/hashCode().
             verify(userRepoTest, times(1)).save(any(User.class));
+            verify(roleService, times(1)).findRoleByName("ROLE_ADMIN");
         }
     }
 

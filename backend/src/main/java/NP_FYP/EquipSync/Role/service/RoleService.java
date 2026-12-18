@@ -18,6 +18,4 @@ public class RoleService {
         return this.roleRepo.findByName(roleName)
                 .orElseThrow(() -> new BusinessException(ErrorCode.ROLE_NOT_FOUND, roleName));
     }
-
-
 }

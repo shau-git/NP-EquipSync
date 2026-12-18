@@ -3,10 +3,8 @@ spring:
     name: EquipSync
   config:
     import: optional:file:.env[.properties]
-    #import: optional:file:D:\\School\\SchoolNotes\\5_Industry_Pratice\\00_Equipsync\\.env[.properties]
   profiles:
-    #active: ${SPRING_PROFILES_ACTIVE:dev}  # dev   test    prod
-    active: test
+    active: ${SPRING_PROFILES_ACTIVE:dev}  # dev   test    prod  e2e
   security:
     oauth2:
       client:
@@ -51,9 +49,9 @@ server:
   port: ${BACKEND_PORT}
 
 jwt:
-  secret:  ${JWT_SECRET}  #  bsVyqDCHE0nqcx78ZVXOUO6Nmh9SoWm7I3yNdS4Lg1E
-  expirationMs:  ${JWT_EXPIRATION}  #   2592000000
-  cookieName: equipsync_cookie  #${JWT_COOKIE_NAME}
+  secret:  ${JWT_SECRET}
+  expirationMs:  ${JWT_EXPIRATION}
+  cookieName: equipsync_cookie
 
 
 cloudinary:
