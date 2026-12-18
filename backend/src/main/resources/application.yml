@@ -4,7 +4,7 @@ spring:
   config:
     import: optional:file:.env[.properties]
   profiles:
-    active: ${SPRING_PROFILES_ACTIVE:dev}  # dev   test    prod  e2e
+    active: ${SPRING_PROFILES_ACTIVE:test}  # dev   test    prod  e2e
   security:
     oauth2:
       client:
