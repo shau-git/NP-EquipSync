@@ -70,7 +70,7 @@ pipelin{
         stage('SCA - Frontend & Backend (Snyk)') {
             steps {
                 script {
-                    def SNYK_BIN_PATH = '/var/jenkins_home/bin/snyk'
+                    //def SNYK_BIN_PATH = '/var/jenkins_home/bin/snyk'
 
                     withCredentials([string(credentialsId: 'snyk-token', variable: 'SNYK_TOKEN')]) {
                         // 1. Setup & Install (Snyk CLI persisted once; no npm install needed for lockfile scan)
