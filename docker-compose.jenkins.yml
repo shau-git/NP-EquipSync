@@ -3,6 +3,15 @@ services:
   jenkins:   # Jenkins Server Configuration
     image: jenkins-with-node 
     container_name: jenkins_server
+    # Run Jenkins as root (UID/GID 0) so it can access the mounted Docker socket, you still can login as username: jenkins, pw: jenkins from the UI
+    # without permission errors (especially on Docker Desktop / Windows GID mapping).
+    # /var/run/docker.sock exposes the host Docker daemon so pipelines can launch
+    # sibling containers (for isolated JDK 26 tests, image builds, and DAST) without
+    # running Docker-in-Docker inside Jenkins.
+    # Trade-off: root in the container + socket access = host-level risk; prefer a
+    # dedicated build agent/runner long-term.
+    # Summary: you need to run java docker for software testing because the jenkins don't have java 26
+    user: 0:0
     ports:
       - "8080:8080"
       - "50000:50000"

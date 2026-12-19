@@ -1,17 +1,15 @@
-pipelin{
+pipeline{
     agent any
 
     environment {
-
         PROJECT_NAME='NP-EquipSync'
+        WORKSPACE='/var/jenkins_home/workspace/NP-EquipSync'
         
-        // Docker Hub Credentials & Config (Make sure to add 'dockerhub-credentials' in Jenkins credentials)
-        DOCKERHUB_CREDENTIALS = credentials('dockerhub-credentials')
-        DOCKERHUB_NAMESPACE = 'your-dockerhub-username' // Change to your Docker Hub username/org
-
-        // App names / Images
-        BACKEND_IMAGE_NAME = 'backend'
-        FRONTEND_IMAGE_NAME = 'frontend'
+        // Docker Hub Credentials & Config (Make sure to add 'dockerhub' in Jenkins credentials)
+        DOCKERHUB_NAMESPACE = 'shaujie' 
+        BACKEND_IMAGE = "${DOCKERHUB_NAMESPACE}/np-equipsync-backend"
+        FRONTEND_IMAGE = "${DOCKERHUB_NAMESPACE}/np-equipsync-frontend"
+        IMAGE_TAG = 'latest'
 
         // SAST - SonarQube (have another docker container)
         SONAR_TOKEN = credentials('sonarqube-token')
@@ -21,13 +19,17 @@ pipelin{
 
         // SCA - Snyk  (download and execute the script for a website)
         SNYK_BIN_PATH = '/var/jenkins_home/bin/snyk'
-        REPO_URL = 'https://github.com/shau-git/NP-EquipSync.git' // Update with your repo
+        REPO_URL = 'https://github.com/shau-git/NP-EquipSync.git' 
 
         // DAST   (will run the DAST docker container during running stage and remove it after completed scanning, you can see the container in docker host)
         DAST_NETWORK = "sonar-jenkins-network"
         REPORT_VOL = "security-reports-vol"
         APP_NAME = "localhost"
-        //TARGET_URL = "http://${APP_NAME}:${}"
+        //TARGET_URL = "http://${APP_NAME}:${}"\
+
+
+        // set -e: Tells Bash to stop immediately if a command fails, instead of blindly continuing through broken setup steps. Notice that the two snyk test lines still end with || true, so vulnerability findings (non-zero exit codes from Snyk) won't fail the stage, while an actual setup/download/resolution error will abort early.
+        
     }
 
     stages{
@@ -41,31 +43,122 @@ pipelin{
             }
         }
 
+        
         stage('Unit Tests') {
             steps {
-                script {
-                    echo "=========================================="
-                    echo "Running Backend Unit Tests (Maven)..."
-                    echo "=========================================="
-                    dir('backend') {
-                        sh "./mvnw test -Dtest='!*ControllerTest'"
+                withCredentials([file(credentialsId: 'equipsync-test-env', variable: 'ENV_FILE')]) {
+                    script {
+                        echo "=========================================="
+                        echo "Running Backend Unit Tests (Maven)..."
+                        echo "=========================================="
+
+                        dir('backend') {
+                            sh '''
+                                docker run --rm \
+                                    -v jenkins_home:/var/jenkins_home \
+                                    -v maven-repo:/root/.m2 \
+                                    -w /var/jenkins_home/workspace/NP-EquipSync/backend \
+                                    --env-file "${ENV_FILE}"  \
+                                    eclipse-temurin:26-jdk \
+                                    bash -lc 'java -version && chmod +x ./mvnw && ./mvnw -B test -Dtest="!*ControllerTest*"'
+                            ls -la target/site/jacoco/jacoco.xml
+                            '''
+                        }
+                    }
+                }
+            }
+
+            post {
+                always {
+                    junit allowEmptyResults: true,
+                        testResults: 'backend/target/surefire-reports/*.xml'
+                }
+            }
+        }
+
+
+
+        stage('Integration Tests') {
+            // -B (--batch-mode) disables interactive prompts (e.g., credential/version questions)
+            // and keeps CI logs clean instead of flooding the console with ANSI progress/download bars.
+            
+            /* Why Use Docker for Unit & Integration Tests */
+            // Run tests inside an isolated Docker container (e.g., eclipse-temurin:26-jdk) so CI:
+            // 1. Matches the exact runtime/JDK version required by the project without polluting Jenkins itself.
+            // 2. Keeps builds reproducible across local machines, agents, and pipelines.
+            // 3. Lets integration tests spin up real dependencies (e.g., DB/services) and tear them down cleanly.
+            steps {
+                withCredentials([file(credentialsId: 'equipsync-test-env', variable: 'ENV_FILE')]) {
+                    script {
+                        echo "=========================================="
+                        echo "Running Backend Integration Tests (Maven)..."
+                        echo "=========================================="
+
+                        dir('backend') {
+                            sh '''
+                                docker run --rm \
+                                    -v jenkins_home:/var/jenkins_home \
+                                    -v maven-repo:/root/.m2 \
+                                    -w /var/jenkins_home/workspace/NP-EquipSync/backend \
+                                    --env-file "${ENV_FILE}"  \
+                                    eclipse-temurin:26-jdk \
+                                    bash -lc 'java -version && chmod +x ./mvnw && ./mvnw -B test -Dtest="*ControllerTest*"'
+                            '''
+                        }
+                    }
+                }
+            }
+
+            post {
+                always {
+                    junit allowEmptyResults: true,
+                        testResults: 'backend/target/surefire-reports/*.xml'
+                }
+            }
+        }
+
+
+        stage('SAST - SonarQube') {
+            steps {
+                script {  
+                    echo ">>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>> Running SAST with SonarQube >>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>"
+
+                    // 1. start scanning the source code
+                    withSonarQubeEnv('SonarQube-Local') {
+                        def scannerHome = tool name: 'SonarQube-Scanner', type: 'hudson.plugins.sonar.SonarRunnerInstallation'
+                        sh """
+                            export PATH="${scannerHome}/bin:\$PATH"
+                            echo "Scanner path: ${scannerHome}"
+
+                            # Test SonarQube connectivity
+                            curl -I http://sonarqube:9000 || curl -I http://127.0.0.1:9000 || curl -I http://host.docker.internal:9000
+                            sonar-scanner \
+                            -Dsonar.projectKey=${SONAR_PROJECT_KEY} \
+                            -Dsonar.projectName="${SONAR_PROJECT_NAME}" \
+                            -Dsonar.projectVersion=1.0.${BUILD_NUMBER} \
+                            -Dsonar.sources=. \
+                            -Dsonar.exclusions="**/node_modules/**,**/test/**" \
+                            -Dsonar.host.url=\${SONAR_HOST_URL}  \
+                            -Dsonar.login=${SONAR_TOKEN} \
+                            -Dsonar.qualitygate.wait=true \
+                            -Dsonar.qualitygate.timeout=300
+                        """
+                    }
+                    // 2. Immediately check the "Grade" (Quality Gate)
+                    echo "============= CHECKING THE GRADE ============="
+                    timeout(time: 5, unit: 'MINUTES') {
+                        def qg = waitForQualityGate()
+                        if (qg.status != 'OK') {
+                            echo "❌ Security Gate Failed!" 
+                            currentBuild.result = 'UNSTABLE' 
+                        } else {
+                            echo "✅ Security Gate Passed!" 
+                        }
                     }
                 }
             }
         }
 
-        stage('Integration Tests') {
-            steps {
-                script {
-                    echo "=========================================="
-                    echo "Running Integration Tests (Maven)..."
-                    echo "=========================================="
-                    dir('backend') {
-                        sh "./mvnw test -Dtest='*ControllerTest'"
-                    }
-                }
-            }
-        }
 
         stage('SCA - Frontend & Backend (Snyk)') {
             steps {
@@ -87,6 +180,9 @@ pipelin{
                         // 2. Scanning (Frontend directly via lockfile; Backend inside one Maven container)
                         // Line 1 ( > reports/snyk-frontend.json || true): Redirects output into the file, so the console log stays quiet and you get a clean JSON artifact. 
                         // Line 2 (no >): Prints the summary table straight into the build log so you can read it at a glance without opening the JSON file.
+                        
+                        // 3. why witing the synk report .json into different path for frontend & backend
+                        // Because frontend runs directly inside the Jenkins container's current working directory (already in the workspace), whereas backend runs inside a sibling Docker container (docker run) whose working directory is explicitly set to backend.
                         echo "=== [2/4] Scanning ==="
                         sh """
                              
@@ -94,22 +190,26 @@ pipelin{
                             "${SNYK_BIN_PATH}" test --file=frontend/package-lock.json --severity-threshold=high || true
 
                             docker run --rm \
-                            -v "${WORKSPACE}:/workspace" \
-                            -v maven-repo:/root/.m2 \
-                            -w /workspace/backend \
-                            -e SNYK_TOKEN="${SNYK_TOKEN}" \
-                            maven:3.9-eclipse-temurin-21 \
-                            bash -c '
-                                set -e
-                                mvn -B -q dependency:resolve
-                                curl -sL https://static.snyk.io/cli/latest/snyk-linux -o /tmp/snyk
-                                chmod +x /tmp/snyk
-                                /tmp/snyk test --file=pom.xml --severity-threshold=high --json > /workspace/reports/snyk-backend.json || true
-                                /tmp/snyk test --file=pom.xml --severity-threshold=high || true
-                            '
+                                -v jenkins_home:/var/jenkins_home \
+                                -v maven-repo:/root/.m2 \
+                                -w "${WORKSPACE}/backend" \
+                                -e SNYK_TOKEN="${SNYK_TOKEN}" \
+                                maven:3.9-eclipse-temurin-21 \
+                                bash -lc '
+                                    set -e
+                                    chmod +x ./mvnw
+                                    ./mvnw -B -q dependency:resolve
+                                    if [ ! -x /var/jenkins_home/bin/snyk ]; then
+                                        curl -fsSL https://static.snyk.io/cli/latest/snyk-linux -o /tmp/snyk
+                                        chmod +x /tmp/snyk
+                                        mv /tmp/snyk ${SNYK_BIN_PATH}
+                                    fi
+                                    ${SNYK_BIN_PATH} test --file=pom.xml --severity-threshold=high --json > ${WORKSPACE}/reports/snyk-backend.json || true
+                                    ${SNYK_BIN_PATH} test --file=pom.xml --severity-threshold=high || true
+                                '
                         """
 
-                        // 3. Push Result to Snyk Dashboard
+                        // 3. Push Result to Snyk Dashboard   , maven:3.9-eclipse-temurin-21
                         echo "=== [3/4] Push Result to Snyk Dashboard ==="
                         sh """
                             "${SNYK_BIN_PATH}" monitor --file=frontend/package-lock.json \
@@ -117,18 +217,17 @@ pipelin{
                             --remote-repo-url="${REPO_URL}" || true
 
                             docker run --rm \
-                            -v "${WORKSPACE}:/workspace" \
+                            -v jenkins_home:/var/jenkins_home\
                             -v maven-repo:/root/.m2 \
-                            -w /workspace/backend \
+                            -w "${WORKSPACE}/backend" \
                             -e SNYK_TOKEN="${SNYK_TOKEN}" \
-                            maven:3.9-eclipse-temurin-21 \
-                            bash -c '
+                            eclipse-temurin:26-jdk \
+                            bash -lc '
                                 set -e
-                                curl -sL https://static.snyk.io/cli/latest/snyk-linux -o /tmp/snyk
-                                chmod +x /tmp/snyk
-                                /tmp/snyk monitor --file=pom.xml \
-                                --project-name="${PROJECT_NAME}-backend" \
-                                --remote-repo-url="${REPO_URL}" || true
+                                /var/jenkins_home/bin/snyk monitor \
+                                    --file=pom.xml \
+                                    --project-name="${PROJECT_NAME}-backend" \
+                                    --remote-repo-url="${REPO_URL}" || true
                             '
                         """
                     }
@@ -155,6 +254,36 @@ pipelin{
 
     }
 
+
+
+    stage('Build and Push Production Images') {
+        // Make sure all tests pass before running this step
+        steps {
+            withCredentials([usernamePassword(credentialsId: 'dockerhub',                     
+                            passwordVariable: 'DOCKER_PASS',                     
+                            usernameVariable: 'DOCKER_USER')]) {
+            
+                // Log into Docker Hub once
+                sh 'set -e && echo $DOCKER_PASS | docker login -u $DOCKER_USER --password-stdin'
+                
+                // 1. Build & Push Backend Production Image (latest only)
+                sh '''
+                    set -e
+                    docker build -t "${BACKEND_IMAGE}:${IMAGE_TAG}" -f backend/Dockerfile backend/
+                    docker push "${BACKEND_IMAGE}:${IMAGE_TAG}"
+                '''
+                
+                // 2. Build & Push Frontend Production Image (latest only)
+                sh '''
+                    set -e
+                    docker build -t "${FRONTEND_IMAGE}:${IMAGE_TAG}" -f frontend/Dockerfile frontend/
+                    docker push "${FRONTEND_IMAGE}:${IMAGE_TAG}"
+                '''
+            }
+        }
+    }
+
+    
     post {
         always {
             echo '=== Pipeline Complete ==='
@@ -167,3 +296,157 @@ pipelin{
         }
     }
 }
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+pipeline{
+    agent any
+
+    environment {
+        PROJECT_NAME='NP-EquipSync'
+
+        // for app use
+        SPRING_PROFILES_ACTIVE='test'
+        VITE_BACKEND_DOMAIN = 'http://localhost:8081'
+        BACKEND_PORT = '8081'
+        FRONTEND_DOMAIN = 'http://localhost:5175'
+        FRONTEND_PORT = '5175'
+        SPRING_DEVTOOLS_RESTART_ENABLED = 'false'
+        SECURE = 'false'
+        JWT_EXPIRATION = '2592000000'
+        // No need for JWT_SECRET in the test profile; a default value is set in application-test.yml.
+        JWT_COOKIE_NAME = 'equipsync_cookie'
+
+        
+        // Docker Hub Credentials & Config (Make sure to add 'dockerhub' in Jenkins credentials)
+        DOCKERHUB_NAMESPACE = 'shaujie' 
+        BACKEND_IMAGE = "${DOCKERHUB_NAMESPACE}/np-equipsync-backend"
+        FRONTEND_IMAGE = "${DOCKERHUB_NAMESPACE}/np-equipsync-frontend"
+        IMAGE_TAG = 'latest'
+
+        // SAST - SonarQube (have another docker container)
+        SONAR_TOKEN = credentials('sonarqube-token')
+        BUILD_NUMBER = "${env.BUILD_NUMBER}"
+        SONAR_PROJECT_KEY = 'NP-EquipSync'
+        SONAR_PROJECT_NAME = 'NP-EquipSync'
+
+        // SCA - Snyk  (download and execute the script for a website)
+        SNYK_BIN_PATH = '/var/jenkins_home/bin/snyk'
+        REPO_URL = 'https://github.com/shau-git/NP-EquipSync.git' 
+
+        // DAST   (will run the DAST docker container during running stage and remove it after completed scanning, you can see the container in docker host)
+        DAST_NETWORK = "sonar-jenkins-network"
+        REPORT_VOL = "security-reports-vol"
+        APP_NAME = "localhost"
+        //TARGET_URL = "http://${APP_NAME}:${}"
+    }
+
+    stages{
+        stage('Checkout') {
+            steps {
+                echo "=== Cleaning workspace ==="
+                cleanWs() 
+                echo '=== Checking out source code ==='
+                git url: "${REPO_URL}", branch: 'main'
+                sh 'ls -la'
+            }
+        }
+
+        
+        stage('Unit Tests') {
+            steps {
+                withCredentials([
+                    string(credentialsId: 'google-client-id', variable: 'GOOGLE_CLIENT_ID'),
+                    string(credentialsId: 'google-client-secret', variable: 'GOOGLE_CLIENT_SECRET'),
+                    string(credentialsId: 'cloudinary-name', variable: 'CLOUDINARY_NAME'),
+                    string(credentialsId: 'cloudinary-api-key', variable: 'CLOUDINARY_API_KEY'),
+                    string(credentialsId: 'cloudinary-api-secret', variable: 'CLOUDINARY_API_SECRET')
+                ]) {
+                    script {
+                        echo "=========================================="
+                        echo "Running Backend Unit Tests (Maven)..."
+                        echo "=========================================="
+
+                        dir('backend') {
+                            sh '''
+                                docker run --rm \
+                                    -v jenkins_home:/var/jenkins_home \
+                                    -v maven-repo:/root/.m2 \
+                                    -w /var/jenkins_home/workspace/NP-EquipSync/backend \
+                                    -e SPRING_PROFILES_ACTIVE="${SPRING_PROFILES_ACTIVE}" \
+                                    -e VITE_BACKEND_DOMAIN="${VITE_BACKEND_DOMAIN}" \
+                                    -e BACKEND_PORT="${BACKEND_PORT}" \
+                                    -e FRONTEND_DOMAIN="${FRONTEND_DOMAIN}" \
+                                    -e SPRING_DEVTOOLS_RESTART_ENABLED="${SPRING_DEVTOOLS_RESTART_ENABLED}" \
+                                    -e FRONTEND_PORT="${FRONTEND_PORT}" \
+                                    -e GOOGLE_CLIENT_ID="${GOOGLE_CLIENT_ID}" \
+                                    -e GOOGLE_CLIENT_SECRET="${GOOGLE_CLIENT_SECRET}" \
+                                    -e SECURE="false" \
+                                    -e JWT_SECRET="test-secret-key-that-is-at-least-32-characters-long" \
+                                    -e JWT_EXPIRATION="${JWT_EXPIRATION}" \
+                                    -e CLOUDINARY_NAME="${CLOUDINARY_NAME}" \
+                                    -e CLOUDINARY_API_KEY="${CLOUDINARY_API_KEY}" \
+                                    -e CLOUDINARY_API_SECRET="${CLOUDINARY_API_SECRET}" \
+                                    eclipse-temurin:26-jdk \
+                                    bash -lc 'java -version && chmod +x ./mvnw && ./mvnw -B test -Dtest="!*ControllerTest*"'
+                            '''
+                        }
+                    }
+                }
+            }
+
+            post {
+                always {
+                    junit allowEmptyResults: true,
+                        testResults: 'backend/target/surefire-reports/*.xml'
+                }
+            }
+        }
+
+    }
+
+    post {
+        always {
+            echo '=== Pipeline Complete ==='
+        }
+        success {
+            echo '✅ Pipeline passed successfully with all tests and deployment complete!'
+        }
+        failure {
+            echo '❌ Pipeline failed during testing phases.'
+        }
+    }
+}
+
+
+

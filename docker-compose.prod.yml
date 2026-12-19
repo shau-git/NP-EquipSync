@@ -17,7 +17,7 @@ services:
       - prod-network
 
   backend:
-    image: shaujie/backend:latest
+    image: shaujie/np-equipsync-backend:latest
     container_name: NP_EquipSync_Backend_PROD
     restart: unless-stopped
     env_file:
@@ -30,7 +30,7 @@ services:
       - prod-network
 
   frontend:
-    image: shaujie/frontend:latest
+    image: shaujie/np-equipsync-frontend:latest
     container_name: NP_EquipSync_Frontend_PROD
     restart: unless-stopped
     env_file:
