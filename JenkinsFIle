@@ -99,10 +99,11 @@ pipeline{
                                 docker run --rm \
                                     -v jenkins_home:/var/jenkins_home \
                                     -v maven-repo:/root/.m2 \
-                                    -w /var/jenkins_home/workspace/NP-EquipSync/backend \
+                                    -w ${WORKSPACE}/backend \
                                     --env-file "${ENV_FILE}"  \
                                     eclipse-temurin:26-jdk \
                                     bash -lc 'java -version && chmod +x ./mvnw && ./mvnw -B test -Dtest="*ControllerTest*"'
+                            ls -la target/site/jacoco/jacoco.xml
                             '''
                         }
                     }
@@ -118,41 +119,142 @@ pipeline{
         }
 
 
+        stage('E2E Tests') {
+            steps {
+                withCredentials([
+                    file(credentialsId: 'equipsync-test-env',    variable: 'ENV_FILE'),
+                    file(credentialsId: 'e2e-auth-admin-engr',   variable: 'AUTH_ADMIN_ENGR'),
+                    file(credentialsId: 'e2e-auth-oven-manager', variable: 'AUTH_OVEN_MANAGER')
+                ]) {
+                    script {
+                        echo "=========================================="
+                        echo "Running E2E Tests ..."
+                        echo "=========================================="
+
+                        sh '''
+                            set -e
+
+                            # Anchor container: it does nothing (sleep). It only owns a network namespace.
+                            # Backend, frontend and Playwright join it (--network container:e2e-pod), so
+                            # they all share one "localhost". This lets the credential env file work as-is
+                            # (FRONTEND_DOMAIN=localhost:5175, VITE_BACKEND_DOMAIN=localhost:8081) and keeps
+                            # cookies on the same host. A normal docker network would use container names
+                            # instead, forcing env overrides and breaking cookie login.
+                            docker run -d --name e2e-pod alpine sleep infinity
+
+                            # backend (port 8081 comes from the env file)
+                            # spring-boot:run uses your main code and src/main/resources.
+                            # spring-boot:test-run uses the main classpath plus the test classes and
+                            # src/test/resources, so application-test.yml (H2, test JWT secret) is found.
+                            docker run -d --name e2e-backend --network container:e2e-pod \
+                                --env-file "${ENV_FILE}" \
+                                -v jenkins_home:/var/jenkins_home -v maven-repo:/root/.m2 \
+                                -w ${WORKSPACE}/backend \
+                                eclipse-temurin:26-jdk \
+                                bash -lc "chmod +x ./mvnw && ./mvnw -B spring-boot:test-run"
+
+                            # frontend (port 5175)
+                            # bash -lc "npm ci && npm run dev -- --host 0.0.0.0 --port 5175"
+                            docker run -d --name e2e-frontend --network container:e2e-pod \
+                                --env-file "${ENV_FILE}" \
+                                -v jenkins_home:/var/jenkins_home \
+                                -w ${WORKSPACE}/frontend \
+                                node:22 \
+                                bash -lc "npm ci --prefer-offline --no-audit --no-fund && npm run dev -- --host 0.0.0.0 --port 5175"
+
+                            # wait up to 5 minutes for both
+                            for i in $(seq 1 96); do   # 96 tries x 5s = 8 minutes max
+
+                                # 1) Backend container died (app crashed on startup)? Stop now and show why,
+                                #    instead of waiting out the full timeout.
+                                if [ "$(docker inspect -f '{{.State.Running}}' e2e-backend)" != "true" ]; then
+                                    echo "backend container exited"; docker logs e2e-backend | tail -50; exit 1
+                                fi
+
+                                # 2) Both servers answering (backend API docs + frontend home page)?
+                                #    If yes, they are ready, so leave the loop and run Playwright.
+                                if docker exec e2e-pod wget -q -O /dev/null http://localhost:8081/v3/api-docs \
+                                && docker exec e2e-pod wget -q -O /dev/null http://localhost:5175/; then
+                                    echo "servers up"; break
+                                fi
+
+                                # 3) Last attempt and still not ready? Give up, print logs, fail the stage.
+                                [ "$i" -eq 96 ] && {
+                                    echo "timeout"
+                                    docker logs e2e-backend  | tail -50
+                                    docker logs e2e-frontend | tail -50
+                                    exit 1
+                                }
+
+                                sleep 5   # not ready yet: wait and try again
+                            done
+
+                            # auth cache files for Playwright (secret files copied into the workspace)
+                            mkdir -p playwright/auth/.auth
+                            cp "${AUTH_ADMIN_ENGR}"   playwright/auth/.auth/admin.json
+                            cp "${AUTH_OVEN_MANAGER}" playwright/auth/.auth/manager.json
+
+                            # Playwright (shares the same localhost as backend and frontend)
+                            docker run --rm --network container:e2e-pod \
+                                -v jenkins_home:/var/jenkins_home \
+                                -w ${WORKSPACE}/playwright \
+                                mcr.microsoft.com/playwright:v1.66.0-jammy \
+                                bash -lc "ls -la auth/.auth && npm ci && npm run test:playwright"
+                        '''
+                    }
+                }
+            }
+            post {
+                always {
+                    sh '''
+                        docker rm -f e2e-frontend e2e-backend e2e-pod || true
+                        rm -f playwright/auth/.auth/*.json
+                    '''
+                    archiveArtifacts artifacts: 'playwright/playwright-report/**', allowEmptyArchive: true
+                }
+            }
+        }
+
+
+
         stage('SAST - SonarQube') {
             steps {
-                script {  
-                    echo ">>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>> Running SAST with SonarQube >>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>"
+                script {
+                    def scannerHome = tool name: 'SonarQube-Scanner', type: 'hudson.plugins.sonar.SonarRunnerInstallation'
 
-                    // 1. start scanning the source code
+                    // 1. scan (waitForQualityGate must NOT be inside this block)
                     withSonarQubeEnv('SonarQube-Local') {
-                        def scannerHome = tool name: 'SonarQube-Scanner', type: 'hudson.plugins.sonar.SonarRunnerInstallation'
+                        sh '''
+                            set -e
+                            curl -fsS --max-time 5 http://sonarqube:9000/api/system/status
+                        '''
+                        
                         sh """
                             export PATH="${scannerHome}/bin:\$PATH"
-                            echo "Scanner path: ${scannerHome}"
-
-                            # Test SonarQube connectivity
-                            curl -I http://sonarqube:9000 || curl -I http://127.0.0.1:9000 || curl -I http://host.docker.internal:9000
                             sonar-scanner \
-                            -Dsonar.projectKey=${SONAR_PROJECT_KEY} \
-                            -Dsonar.projectName="${SONAR_PROJECT_NAME}" \
-                            -Dsonar.projectVersion=1.0.${BUILD_NUMBER} \
-                            -Dsonar.sources=. \
-                            -Dsonar.exclusions="**/node_modules/**,**/test/**" \
-                            -Dsonar.host.url=\${SONAR_HOST_URL}  \
-                            -Dsonar.login=${SONAR_TOKEN} \
-                            -Dsonar.qualitygate.wait=true \
-                            -Dsonar.qualitygate.timeout=300
+                                -Dsonar.projectKey=\$SONAR_PROJECT_KEY \
+                                -Dsonar.projectName=\$SONAR_PROJECT_NAME \
+                                -Dsonar.projectVersion=1.0.\$BUILD_NUMBER \
+                                -Dsonar.sources=frontend/src,backend/src \
+                                -Dsonar.java.binaries=backend/target/classes \
+                                -Dsonar.coverage.jacoco.xmlReportPaths=backend/target/site/jacoco/jacoco.xml \
+                                -Dsonar.exclusions='**/frontend/**,**/node_modules/**,**/test/**,**/target/**,**/dist/**,**/.next/**,**/*.test.*,**/*.spec.*' \
+                                -Dsonar.host.url=\$SONAR_HOST_URL \
+                                -Dsonar.token=\$SONAR_TOKEN \
+                                -Dsonar.qualitygate.wait=true \
+                                -Dsonar.qualitygate.timeout=300 
                         """
                     }
-                    // 2. Immediately check the "Grade" (Quality Gate)
-                    echo "============= CHECKING THE GRADE ============="
+
+                    // 2. quality gate, AFTER withSonarQubeEnv has closed
+                    echo '============= CHECKING THE GRADE ============='
                     timeout(time: 5, unit: 'MINUTES') {
                         def qg = waitForQualityGate()
                         if (qg.status != 'OK') {
-                            echo "❌ Security Gate Failed!" 
-                            currentBuild.result = 'UNSTABLE' 
+                            echo "❌ Security Gate Failed: ${qg.status}"
+                            currentBuild.result = 'UNSTABLE'
                         } else {
-                            echo "✅ Security Gate Passed!" 
+                            echo '✅ Security Gate Passed!'
                         }
                     }
                 }

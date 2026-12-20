@@ -7,6 +7,7 @@ import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.security.core.context.SecurityContextHolder;
@@ -17,6 +18,7 @@ import org.springframework.web.filter.OncePerRequestFilter;
 import java.io.IOException;
 import java.util.List;
 
+@Slf4j
 @Component
 @RequiredArgsConstructor
 public class JwtAuthenticationFilter extends OncePerRequestFilter {
@@ -36,22 +38,17 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
     protected void doFilterInternal(HttpServletRequest request, HttpServletResponse response, FilterChain filterChain)  throws ServletException, IOException {
 
         // Parse the JWT from the incoming request cookie or Authorization header
-        String token = this.jwtUtils.parseJwt(request);;
+        String token = this.jwtUtils.parseJwt(request);
+        log.warn("AUTH-DEBUG {} tokenPresent={}", request.getRequestURI(), token != null);
 
         // Validate token signature and expiration before extracting claims
         if (token != null && this.jwtUtils.validateToken(token)) {
 
             // 1. Extract user email (subject) from the validated JWT
             String email = this.jwtUtils.getEmailFromToken(token);
-/*
-            // 2. Extract string roles directly from JWT claims
-            List<String> roleClaims = jwtUtils.getRolesFromToken(token);
 
-            // 3. Map claims to SimpleGrantedAuthority objects
-            List<SimpleGrantedAuthority> authorities = roleClaims.stream()
-                    .map(SimpleGrantedAuthority::new)
-                    .toList();
-*/
+            log.warn("AUTH-DEBUG user not in DB: {}", email);
+            
             // 2. Fetch the latest user record from DB so role changes apply immediately
             this.userRepo.findByEmailIgnoreCase(email).ifPresent(user -> {
 
