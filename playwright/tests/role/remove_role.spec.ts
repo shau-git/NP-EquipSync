@@ -1,3 +1,4 @@
+import {expect} from '@playwright/test'
 import { test } from "../../fixtures/fixture"
 import { UserPage } from "../../pages/UserPage"
 
@@ -9,6 +10,7 @@ test.describe('remove role test', () => {
         const userPage = new UserPage(adminEngineerPage)
 
         // Act
+        await expect(adminEngineerPage.getByText('Loading...')).toBeHidden({ timeout: 30000 });
         await userPage.clickSidebarButton('Account')
         await userPage.clickManageUsersButton()
         await userPage.fillSearchInput("User", userEmail);
@@ -36,6 +38,7 @@ test.describe('remove role test', () => {
         // Assert
         await userPage.expect_ReactToastifyAppear("Roles updated")
         await userPage.expect_RowHasRole(userEmail, "Oven Manager", false)
+        await adminEngineerPage.waitForTimeout(3000)
 
     })
 })
