@@ -13,7 +13,6 @@ test.describe('add team member', () => {
         // select the team to add team member
         await teamPage.clickSidebarButton("Team")
         await teamPage.selectTeamFromTopBar(teamName)
-        await adminEngineerPage.waitForTimeout(3000)
         await teamPage.clickAddMemberButton()
 
         // Assert

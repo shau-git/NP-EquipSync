@@ -13,6 +13,7 @@ import { defineConfig, devices } from '@playwright/test';
  * See https://playwright.dev/docs/test-configuration.
  */
 export default defineConfig({
+  globalSetup: './global-setup.ts',
   timeout: 60000,
   testDir: './.',
   /* Run tests in files in parallel */

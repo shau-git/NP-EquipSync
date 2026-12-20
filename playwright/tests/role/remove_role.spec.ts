@@ -7,7 +7,6 @@ test.describe('remove role test', () => {
         // Arrange
         const userEmail = "gyro@gmail.com"
         const userPage = new UserPage(adminEngineerPage)
-        const userRowIndex = 0
 
         // Act
         await userPage.clickSidebarButton('Account')

@@ -12,6 +12,7 @@ test.describe('create team', () => {
         await teamPage.clickSidebarButton("Team")
         await teamPage.clickCreateTeamButton()
         // Assert
+        await adminEngineerPage.waitForTimeout(2000)
         await teamPage.expect_ModalAppear_byLabel("Create team")
 
         // Act
@@ -19,6 +20,7 @@ test.describe('create team', () => {
         await teamPage.clickCreateButton()
 
         // Assert
+        await adminEngineerPage.waitForTimeout(2000)
         await teamPage.expect_ReactToastifyAppear(`${newTeamName} created!`)
     })
 

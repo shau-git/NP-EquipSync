@@ -8,7 +8,6 @@ test.describe('assign role test', () => {
         // Arrange
         const userEmail = "jojo@gmail.com"
         const userPage = new UserPage(adminEngineerPage)
-        const userRowIndex = 0
 
         // Act
         await userPage.clickSidebarButton('Account')
