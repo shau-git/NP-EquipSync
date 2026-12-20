@@ -17,7 +17,6 @@ test.describe('remove role test', () => {
         await userPage.expect_RowHasRole(userEmail, "Oven Manager", false)
 
         // Act
-        // await userPage.clickEditButton(userRowIndex)
         await userPage.clickEditButtonFromRow(userEmail)
 
         // Assert

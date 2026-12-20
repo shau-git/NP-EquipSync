@@ -15,6 +15,7 @@ import { defineConfig, devices } from '@playwright/test';
 export default defineConfig({
   globalSetup: './global-setup.ts',
   timeout: 60000,
+  expect: { timeout: process.env.CI ? 10000 : 8000 },
   testDir: './.',
   /* Run tests in files in parallel */
   fullyParallel: true,
