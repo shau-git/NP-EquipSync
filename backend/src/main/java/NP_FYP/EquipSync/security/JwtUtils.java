@@ -69,7 +69,7 @@ public class JwtUtils {
                     .parseSignedClaims(token);
             return true;
         } catch (JwtException | IllegalArgumentException e) {
-            log.warn("JWT rejected: {}", e.getMessage());   // add this (it logs no token)
+            //log.warn("JWT rejected: {}", e.getMessage());   // add this (it logs no token)
             return false;
         }
     }
