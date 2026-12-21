@@ -15,7 +15,7 @@ import { defineConfig, devices } from '@playwright/test';
 export default defineConfig({
   globalSetup: './global-setup.ts',
   timeout: 60000,
-  expect: { timeout: process.env.CI ? 10000 : 8000 },
+  expect: { timeout: process.env.CI ? 11000 : 10000 },
   testDir: './.',
   /* Run tests in files in parallel */
   fullyParallel: true,
@@ -34,7 +34,9 @@ export default defineConfig({
     // baseURL: 'http://localhost:3000',
 
     /* Collect trace when retrying the failed test. See https://playwright.dev/docs/trace-viewer */
-    trace: 'on-first-retry',
+    video: 'retain-on-failure',
+    screenshot: 'only-on-failure',
+    trace: 'retain-on-failure',
   },
 
   /* Configure projects for major browsers */

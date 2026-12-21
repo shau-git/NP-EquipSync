@@ -24,8 +24,8 @@ test.describe('remove team member', () => {
 
 
         // Assert
-        await adminEngineerPage.waitForTimeout(2000)
         await teamPage.expect_MemberNotInTable(memberEmail)
+        await adminEngineerPage.waitForTimeout(2000)
         await teamPage.expect_MemberInRemovedSection(memberEmail)
         await teamPage.expect_ReactToastifyAppear(`Member removed from team successfully`)
     })

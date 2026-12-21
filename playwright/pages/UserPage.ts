@@ -16,18 +16,10 @@ export class UserPage extends BasePage{
     }
 
 
-    // async clickUserIcon() {
-    //     await this.userIconButton.click()
-    // }
-
-
     async clickManageUsersButton() {
         await this.manageUserButton.click()
         await expect(this.page.getByText('Role Management')).toBeVisible()
     }
-
-
-    
 
 
     async selectRole(roleName: RoleName, checked = true) {
@@ -51,26 +43,6 @@ export class UserPage extends BasePage{
     async expect_SaveButtonEnabled() {
         await expect(this.saveButton).toBeEnabled();
     }
-
-
-    // async expect_RowHasRole(rowIndex: number, roleName: RoleName, shouldHave=true) {
-    //     // Note: if there is a header row inside <tbody>, use 'table tr' instead of 'tbody tr'
-    //     const row = this.page.locator('tbody tr').nth(rowIndex);
-    //     const roleBadge = row.locator('span', { hasText: new RegExp(`^${roleName}$`) });
-
-    //     if (shouldHave) {
-    //         await expect(roleBadge).toBeVisible();
-    //     } else {
-    //         await expect(roleBadge).toHaveCount(0);
-    //     }
-    // }
-
-
-
-
-    // async clickEditButton(index: number) {
-    //     await this.page.locator('button[name="edit role"]').nth(index).click();
-    // }
 
 
     async clickEditButtonFromRow(memberEmail: string) {

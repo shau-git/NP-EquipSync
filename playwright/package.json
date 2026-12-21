@@ -6,7 +6,7 @@
   "scripts": {
     "playwright:auth_setup": "npx playwright test --project=auth_setup --reporter=list",
     "test:playwright": "npx playwright test  --reporter=list --project=chromium",
-    "test:oneattime": "npx playwright test  --reporter=list --workers=1 --project=chromium"
+    "test:oneattime": "npx playwright test --reporter=list --workers=1 --project=chromium"
   },
   "keywords": [],
   "author": "",

@@ -39,7 +39,7 @@ export abstract class BasePage {
 
     // --------------------------------- Sidebar ---------------------------------
     async clickSidebarButton(page: string) {
-        return this.page.getByLabel(page).click()
+        await this.page.getByLabel(page).click()
     }
 
     /** Wait for text to become visible on the page */

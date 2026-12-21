@@ -16,7 +16,7 @@ test.describe('remove role test', () => {
         await userPage.fillSearchInput("User", userEmail);
 
         // Assert
-        await userPage.expect_RowHasRole(userEmail, "Oven Manager", false)
+        await userPage.expect_RowHasRole(userEmail, "Oven Manager")
 
         // Act
         await userPage.clickEditButtonFromRow(userEmail)
@@ -38,9 +38,7 @@ test.describe('remove role test', () => {
         // Assert
         await userPage.expect_ReactToastifyAppear("Roles updated")
         await userPage.expect_RowHasRole(userEmail, "Oven Manager", false)
-        await adminEngineerPage.waitForTimeout(3000)
-
-    })
+       })
 })
 
 // npx playwright test tests/role/remove_role.spec.ts --headed --project=chromium --reporter=list
