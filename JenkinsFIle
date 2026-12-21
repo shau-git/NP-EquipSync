@@ -57,7 +57,7 @@ pipeline{
                                 docker run --rm \
                                     -v jenkins_home:/var/jenkins_home \
                                     -v maven-repo:/root/.m2 \
-                                    -w /var/jenkins_home/workspace/NP-EquipSync/backend \
+                                    -w ${WORKSPACE}/backend \
                                     --env-file "${ENV_FILE}"  \
                                     eclipse-temurin:26-jdk \
                                     bash -lc 'java -version && chmod +x ./mvnw && ./mvnw -B test -Dtest="!*ControllerTest*"'
@@ -154,31 +154,36 @@ pipeline{
                                 bash -lc "chmod +x ./mvnw && ./mvnw -B spring-boot:test-run"
 
                             # frontend (port 5175)
-                            # bash -lc "npm ci && npm run dev -- --host 0.0.0.0 --port 5175"
+                            # npm-cache volume: keeps downloaded packages between builds so npm ci is faster.
                             docker run -d --name e2e-frontend --network container:e2e-pod \
                                 --env-file "${ENV_FILE}" \
                                 -v jenkins_home:/var/jenkins_home \
+                                -v npm-cache:/root/.npm \
                                 -w ${WORKSPACE}/frontend \
                                 node:22 \
                                 bash -lc "npm ci --prefer-offline --no-audit --no-fund && npm run dev -- --host 0.0.0.0 --port 5175"
 
-                            # wait up to 5 minutes for both
+                            # wait up to 8 minutes for both
                             for i in $(seq 1 96); do   # 96 tries x 5s = 8 minutes max
 
-                                # 1) Backend container died (app crashed on startup)? Stop now and show why,
+                                # 1) Either container died? Show its logs and fail immediately,
                                 #    instead of waiting out the full timeout.
-                                if [ "$(docker inspect -f '{{.State.Running}}' e2e-backend)" != "true" ]; then
-                                    echo "backend container exited"; docker logs e2e-backend | tail -50; exit 1
-                                fi
+                                for c in e2e-backend e2e-frontend; do
+                                    if [ "$(docker inspect -f '{{.State.Running}}' $c)" != "true" ]; then
+                                        echo "$c exited"; docker logs $c | tail -50; exit 1
+                                    fi
+                                done
 
                                 # 2) Both servers answering (backend API docs + frontend home page)?
                                 #    If yes, they are ready, so leave the loop and run Playwright.
-                                if docker exec e2e-pod wget -q -O /dev/null http://localhost:8081/v3/api-docs \
-                                && docker exec e2e-pod wget -q -O /dev/null http://localhost:5175/; then
+                                #    Use 127.0.0.1, not localhost: busybox wget resolves localhost to
+                                #    IPv6 (::1) but Vite only listens on IPv4.
+                                if docker exec e2e-pod wget -q -O /dev/null http://127.0.0.1:8081/v3/api-docs \
+                                && docker exec e2e-pod wget -q -O /dev/null http://127.0.0.1:5175/; then
                                     echo "servers up"; break
                                 fi
 
-                                # 3) Last attempt and still not ready? Give up, print logs, fail the stage.
+                                # 3) Last attempt and still not ready? Give up, print both logs, fail the stage.
                                 [ "$i" -eq 96 ] && {
                                     echo "timeout"
                                     docker logs e2e-backend  | tail -50
@@ -191,15 +196,16 @@ pipeline{
 
                             # auth cache files for Playwright (secret files copied into the workspace)
                             mkdir -p playwright/auth/.auth
-                            cp "${AUTH_ADMIN_ENGR}"   playwright/auth/.auth/admin.json
-                            cp "${AUTH_OVEN_MANAGER}" playwright/auth/.auth/manager.json
+                            cp "${AUTH_ADMIN_ENGR}"   playwright/auth/.auth/admin_engr.json
+                            cp "${AUTH_OVEN_MANAGER}" playwright/auth/.auth/oven_manager.json
 
                             # Playwright (shares the same localhost as backend and frontend)
                             docker run --rm --network container:e2e-pod \
                                 -v jenkins_home:/var/jenkins_home \
+                                -v npm-cache:/root/.npm \
                                 -w ${WORKSPACE}/playwright \
                                 mcr.microsoft.com/playwright:v1.66.0-jammy \
-                                bash -lc "ls -la auth/.auth && npm ci && npm run test:playwright"
+                                bash -lc "ls -la auth/.auth && npm ci --prefer-offline --no-audit --no-fund && (npm run test:oneattime || { echo '--- error context ---'; head -80 test-results/*/error-context.md; exit 1; })"
                         '''
                     }
                 }
@@ -207,10 +213,11 @@ pipeline{
             post {
                 always {
                     sh '''
+                        docker logs e2e-backend 2>&1 | grep -iE "ERROR|Exception" | tail -20 || true
                         docker rm -f e2e-frontend e2e-backend e2e-pod || true
                         rm -f playwright/auth/.auth/*.json
                     '''
-                    archiveArtifacts artifacts: 'playwright/playwright-report/**', allowEmptyArchive: true
+                    archiveArtifacts artifacts: 'playwright/playwright-report/**, playwright/test-results/**', allowEmptyArchive: true
                 }
             }
         }
@@ -431,124 +438,124 @@ pipeline{
 
 
 
-pipeline{
-    agent any
+// pipeline{
+//     agent any
 
-    environment {
-        PROJECT_NAME='NP-EquipSync'
+//     environment {
+//         PROJECT_NAME='NP-EquipSync'
 
-        // for app use
-        SPRING_PROFILES_ACTIVE='test'
-        VITE_BACKEND_DOMAIN = 'http://localhost:8081'
-        BACKEND_PORT = '8081'
-        FRONTEND_DOMAIN = 'http://localhost:5175'
-        FRONTEND_PORT = '5175'
-        SPRING_DEVTOOLS_RESTART_ENABLED = 'false'
-        SECURE = 'false'
-        JWT_EXPIRATION = '2592000000'
-        // No need for JWT_SECRET in the test profile; a default value is set in application-test.yml.
-        JWT_COOKIE_NAME = 'equipsync_cookie'
-
-        
-        // Docker Hub Credentials & Config (Make sure to add 'dockerhub' in Jenkins credentials)
-        DOCKERHUB_NAMESPACE = 'shaujie' 
-        BACKEND_IMAGE = "${DOCKERHUB_NAMESPACE}/np-equipsync-backend"
-        FRONTEND_IMAGE = "${DOCKERHUB_NAMESPACE}/np-equipsync-frontend"
-        IMAGE_TAG = 'latest'
-
-        // SAST - SonarQube (have another docker container)
-        SONAR_TOKEN = credentials('sonarqube-token')
-        BUILD_NUMBER = "${env.BUILD_NUMBER}"
-        SONAR_PROJECT_KEY = 'NP-EquipSync'
-        SONAR_PROJECT_NAME = 'NP-EquipSync'
-
-        // SCA - Snyk  (download and execute the script for a website)
-        SNYK_BIN_PATH = '/var/jenkins_home/bin/snyk'
-        REPO_URL = 'https://github.com/shau-git/NP-EquipSync.git' 
-
-        // DAST   (will run the DAST docker container during running stage and remove it after completed scanning, you can see the container in docker host)
-        DAST_NETWORK = "sonar-jenkins-network"
-        REPORT_VOL = "security-reports-vol"
-        APP_NAME = "localhost"
-        //TARGET_URL = "http://${APP_NAME}:${}"
-    }
-
-    stages{
-        stage('Checkout') {
-            steps {
-                echo "=== Cleaning workspace ==="
-                cleanWs() 
-                echo '=== Checking out source code ==='
-                git url: "${REPO_URL}", branch: 'main'
-                sh 'ls -la'
-            }
-        }
+//         // for app use
+//         SPRING_PROFILES_ACTIVE='test'
+//         VITE_BACKEND_DOMAIN = 'http://localhost:8081'
+//         BACKEND_PORT = '8081'
+//         FRONTEND_DOMAIN = 'http://localhost:5175'
+//         FRONTEND_PORT = '5175'
+//         SPRING_DEVTOOLS_RESTART_ENABLED = 'false'
+//         SECURE = 'false'
+//         JWT_EXPIRATION = '2592000000'
+//         // No need for JWT_SECRET in the test profile; a default value is set in application-test.yml.
+//         JWT_COOKIE_NAME = 'equipsync_cookie'
 
         
-        stage('Unit Tests') {
-            steps {
-                withCredentials([
-                    string(credentialsId: 'google-client-id', variable: 'GOOGLE_CLIENT_ID'),
-                    string(credentialsId: 'google-client-secret', variable: 'GOOGLE_CLIENT_SECRET'),
-                    string(credentialsId: 'cloudinary-name', variable: 'CLOUDINARY_NAME'),
-                    string(credentialsId: 'cloudinary-api-key', variable: 'CLOUDINARY_API_KEY'),
-                    string(credentialsId: 'cloudinary-api-secret', variable: 'CLOUDINARY_API_SECRET')
-                ]) {
-                    script {
-                        echo "=========================================="
-                        echo "Running Backend Unit Tests (Maven)..."
-                        echo "=========================================="
+//         // Docker Hub Credentials & Config (Make sure to add 'dockerhub' in Jenkins credentials)
+//         DOCKERHUB_NAMESPACE = 'shaujie' 
+//         BACKEND_IMAGE = "${DOCKERHUB_NAMESPACE}/np-equipsync-backend"
+//         FRONTEND_IMAGE = "${DOCKERHUB_NAMESPACE}/np-equipsync-frontend"
+//         IMAGE_TAG = 'latest'
 
-                        dir('backend') {
-                            sh '''
-                                docker run --rm \
-                                    -v jenkins_home:/var/jenkins_home \
-                                    -v maven-repo:/root/.m2 \
-                                    -w /var/jenkins_home/workspace/NP-EquipSync/backend \
-                                    -e SPRING_PROFILES_ACTIVE="${SPRING_PROFILES_ACTIVE}" \
-                                    -e VITE_BACKEND_DOMAIN="${VITE_BACKEND_DOMAIN}" \
-                                    -e BACKEND_PORT="${BACKEND_PORT}" \
-                                    -e FRONTEND_DOMAIN="${FRONTEND_DOMAIN}" \
-                                    -e SPRING_DEVTOOLS_RESTART_ENABLED="${SPRING_DEVTOOLS_RESTART_ENABLED}" \
-                                    -e FRONTEND_PORT="${FRONTEND_PORT}" \
-                                    -e GOOGLE_CLIENT_ID="${GOOGLE_CLIENT_ID}" \
-                                    -e GOOGLE_CLIENT_SECRET="${GOOGLE_CLIENT_SECRET}" \
-                                    -e SECURE="false" \
-                                    -e JWT_SECRET="test-secret-key-that-is-at-least-32-characters-long" \
-                                    -e JWT_EXPIRATION="${JWT_EXPIRATION}" \
-                                    -e CLOUDINARY_NAME="${CLOUDINARY_NAME}" \
-                                    -e CLOUDINARY_API_KEY="${CLOUDINARY_API_KEY}" \
-                                    -e CLOUDINARY_API_SECRET="${CLOUDINARY_API_SECRET}" \
-                                    eclipse-temurin:26-jdk \
-                                    bash -lc 'java -version && chmod +x ./mvnw && ./mvnw -B test -Dtest="!*ControllerTest*"'
-                            '''
-                        }
-                    }
-                }
-            }
+//         // SAST - SonarQube (have another docker container)
+//         SONAR_TOKEN = credentials('sonarqube-token')
+//         BUILD_NUMBER = "${env.BUILD_NUMBER}"
+//         SONAR_PROJECT_KEY = 'NP-EquipSync'
+//         SONAR_PROJECT_NAME = 'NP-EquipSync'
 
-            post {
-                always {
-                    junit allowEmptyResults: true,
-                        testResults: 'backend/target/surefire-reports/*.xml'
-                }
-            }
-        }
+//         // SCA - Snyk  (download and execute the script for a website)
+//         SNYK_BIN_PATH = '/var/jenkins_home/bin/snyk'
+//         REPO_URL = 'https://github.com/shau-git/NP-EquipSync.git' 
 
-    }
+//         // DAST   (will run the DAST docker container during running stage and remove it after completed scanning, you can see the container in docker host)
+//         DAST_NETWORK = "sonar-jenkins-network"
+//         REPORT_VOL = "security-reports-vol"
+//         APP_NAME = "localhost"
+//         //TARGET_URL = "http://${APP_NAME}:${}"
+//     }
 
-    post {
-        always {
-            echo '=== Pipeline Complete ==='
-        }
-        success {
-            echo '✅ Pipeline passed successfully with all tests and deployment complete!'
-        }
-        failure {
-            echo '❌ Pipeline failed during testing phases.'
-        }
-    }
-}
+//     stages{
+//         stage('Checkout') {
+//             steps {
+//                 echo "=== Cleaning workspace ==="
+//                 cleanWs() 
+//                 echo '=== Checking out source code ==='
+//                 git url: "${REPO_URL}", branch: 'main'
+//                 sh 'ls -la'
+//             }
+//         }
+
+        
+//         stage('Unit Tests') {
+//             steps {
+//                 withCredentials([
+//                     string(credentialsId: 'google-client-id', variable: 'GOOGLE_CLIENT_ID'),
+//                     string(credentialsId: 'google-client-secret', variable: 'GOOGLE_CLIENT_SECRET'),
+//                     string(credentialsId: 'cloudinary-name', variable: 'CLOUDINARY_NAME'),
+//                     string(credentialsId: 'cloudinary-api-key', variable: 'CLOUDINARY_API_KEY'),
+//                     string(credentialsId: 'cloudinary-api-secret', variable: 'CLOUDINARY_API_SECRET')
+//                 ]) {
+//                     script {
+//                         echo "=========================================="
+//                         echo "Running Backend Unit Tests (Maven)..."
+//                         echo "=========================================="
+
+//                         dir('backend') {
+//                             sh '''
+//                                 docker run --rm \
+//                                     -v jenkins_home:/var/jenkins_home \
+//                                     -v maven-repo:/root/.m2 \
+//                                     -w /var/jenkins_home/workspace/NP-EquipSync/backend \
+//                                     -e SPRING_PROFILES_ACTIVE="${SPRING_PROFILES_ACTIVE}" \
+//                                     -e VITE_BACKEND_DOMAIN="${VITE_BACKEND_DOMAIN}" \
+//                                     -e BACKEND_PORT="${BACKEND_PORT}" \
+//                                     -e FRONTEND_DOMAIN="${FRONTEND_DOMAIN}" \
+//                                     -e SPRING_DEVTOOLS_RESTART_ENABLED="${SPRING_DEVTOOLS_RESTART_ENABLED}" \
+//                                     -e FRONTEND_PORT="${FRONTEND_PORT}" \
+//                                     -e GOOGLE_CLIENT_ID="${GOOGLE_CLIENT_ID}" \
+//                                     -e GOOGLE_CLIENT_SECRET="${GOOGLE_CLIENT_SECRET}" \
+//                                     -e SECURE="false" \
+//                                     -e JWT_SECRET="test-secret-key-that-is-at-least-32-characters-long" \
+//                                     -e JWT_EXPIRATION="${JWT_EXPIRATION}" \
+//                                     -e CLOUDINARY_NAME="${CLOUDINARY_NAME}" \
+//                                     -e CLOUDINARY_API_KEY="${CLOUDINARY_API_KEY}" \
+//                                     -e CLOUDINARY_API_SECRET="${CLOUDINARY_API_SECRET}" \
+//                                     eclipse-temurin:26-jdk \
+//                                     bash -lc 'java -version && chmod +x ./mvnw && ./mvnw -B test -Dtest="!*ControllerTest*"'
+//                             '''
+//                         }
+//                     }
+//                 }
+//             }
+
+//             post {
+//                 always {
+//                     junit allowEmptyResults: true,
+//                         testResults: 'backend/target/surefire-reports/*.xml'
+//                 }
+//             }
+//         }
+
+//     }
+
+//     post {
+//         always {
+//             echo '=== Pipeline Complete ==='
+//         }
+//         success {
+//             echo '✅ Pipeline passed successfully with all tests and deployment complete!'
+//         }
+//         failure {
+//             echo '❌ Pipeline failed during testing phases.'
+//         }
+//     }
+// }
 
 
 

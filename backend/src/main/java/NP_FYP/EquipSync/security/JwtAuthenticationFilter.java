@@ -39,15 +39,12 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
 
         // Parse the JWT from the incoming request cookie or Authorization header
         String token = this.jwtUtils.parseJwt(request);
-        //log.warn("AUTH-DEBUG {} tokenPresent={}", request.getRequestURI(), token != null);
 
         // Validate token signature and expiration before extracting claims
         if (token != null && this.jwtUtils.validateToken(token)) {
 
             // 1. Extract user email (subject) from the validated JWT
             String email = this.jwtUtils.getEmailFromToken(token);
-
-            //log.warn("AUTH-DEBUG user not in DB: {}", email);
 
             // 2. Fetch the latest user record from DB so role changes apply immediately
             this.userRepo.findByEmailIgnoreCase(email).ifPresent(user -> {
