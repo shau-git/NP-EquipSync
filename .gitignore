@@ -34,3 +34,8 @@ dist-ssr
 # Playwright
 **/test-results/
 **/.auth/
+
+# DAST
+**/dast/token.txt
+**/dast/auth.json
+**/dast/urls.txt

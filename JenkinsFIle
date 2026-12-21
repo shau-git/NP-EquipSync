@@ -27,7 +27,6 @@ pipeline{
         DAST_NETWORK = "sonar-jenkins-network"
         REPORT_VOL = "security-reports-vol"
         APP_NAME = "localhost"
-        //TARGET_URL = "http://${APP_NAME}:${}"\
 
 
         // set -e: Tells Bash to stop immediately if a command fails, instead of blindly continuing through broken setup steps. Notice that the two snyk test lines still end with || true, so vulnerability findings (non-zero exit codes from Snyk) won't fail the stage, while an actual setup/download/resolution error will abort early.
@@ -55,7 +54,7 @@ pipeline{
                         echo "=========================================="
 
                         dir('backend') {
-                            sh '''
+                            sh """
                                 docker run --rm \
                                     -v jenkins_home:/var/jenkins_home \
                                     -v maven-repo:/root/.m2 \
@@ -64,7 +63,7 @@ pipeline{
                                     eclipse-temurin:26-jdk \
                                     bash -lc 'java -version && chmod +x ./mvnw && ./mvnw -B test -Dtest="!*ControllerTest*"'
                             ls -la target/site/jacoco/jacoco.xml
-                            '''
+                            """
                         }
                     }
                 }
@@ -97,7 +96,7 @@ pipeline{
                         echo "=========================================="
 
                         dir('backend') {
-                            sh '''
+                            sh """
                                 docker run --rm \
                                     -v jenkins_home:/var/jenkins_home \
                                     -v maven-repo:/root/.m2 \
@@ -105,8 +104,8 @@ pipeline{
                                     --env-file "${ENV_FILE}"  \
                                     eclipse-temurin:26-jdk \
                                     bash -lc 'java -version && chmod +x ./mvnw && ./mvnw -B test -Dtest="*ControllerTest*"'
-                            ls -la target/site/jacoco/jacoco.xml
-                            '''
+                                ls -la target/site/jacoco/jacoco.xml
+                            """
                         }
                     }
                 }
@@ -132,10 +131,10 @@ pipeline{
                         echo "=========================================="
                         echo "Running E2E Tests ..."
                         echo "=========================================="
-
-                        sh '''
+        
+                        sh """
                             set -e
-
+        
                             # Anchor container: it does nothing (sleep). It only owns a network namespace.
                             # Backend, frontend and Playwright join it (--network container:e2e-pod), so
                             # they all share one "localhost". This lets the credential env file work as-is
@@ -143,7 +142,7 @@ pipeline{
                             # cookies on the same host. A normal docker network would use container names
                             # instead, forcing env overrides and breaking cookie login.
                             docker run -d --name e2e-pod alpine sleep infinity
-
+        
                             # backend (port 8081 comes from the env file)
                             # spring-boot:run uses your main code and src/main/resources.
                             # spring-boot:test-run uses the main classpath plus the test classes and
@@ -154,7 +153,7 @@ pipeline{
                                 -w ${WORKSPACE}/backend \
                                 eclipse-temurin:26-jdk \
                                 bash -lc "chmod +x ./mvnw && ./mvnw -B spring-boot:test-run"
-
+        
                             # frontend (port 5175)
                             # npm-cache volume: keeps downloaded packages between builds so npm ci is faster.
                             docker run -d --name e2e-frontend --network container:e2e-pod \
@@ -164,10 +163,10 @@ pipeline{
                                 -w ${WORKSPACE}/frontend \
                                 node:22 \
                                 bash -lc "npm ci --prefer-offline --no-audit --no-fund && npm run dev -- --host 0.0.0.0 --port 5175"
-
+        
                             # wait up to 8 minutes for both
                             for i in $(seq 1 96); do   # 96 tries x 5s = 8 minutes max
-
+        
                                 # 1) Either container died? Show its logs and fail immediately,
                                 #    instead of waiting out the full timeout.
                                 for c in e2e-backend e2e-frontend; do
@@ -175,7 +174,7 @@ pipeline{
                                         echo "$c exited"; docker logs $c | tail -50; exit 1
                                     fi
                                 done
-
+        
                                 # 2) Both servers answering (backend API docs + frontend home page)?
                                 #    If yes, they are ready, so leave the loop and run Playwright.
                                 #    Use 127.0.0.1, not localhost: busybox wget resolves localhost to
@@ -184,7 +183,7 @@ pipeline{
                                 && docker exec e2e-pod wget -q -O /dev/null http://127.0.0.1:5175/; then
                                     echo "servers up"; break
                                 fi
-
+        
                                 # 3) Last attempt and still not ready? Give up, print both logs, fail the stage.
                                 [ "$i" -eq 96 ] && {
                                     echo "timeout"
@@ -192,34 +191,34 @@ pipeline{
                                     docker logs e2e-frontend | tail -50
                                     exit 1
                                 }
-
+        
                                 sleep 5   # not ready yet: wait and try again
                             done
-
+        
                             # auth cache files for Playwright (secret files copied into the workspace)
-                            mkdir -p playwright/auth/.auth
-                            cp "${AUTH_ADMIN_ENGR}"   playwright/auth/.auth/admin_engr.json
-                            cp "${AUTH_OVEN_MANAGER}" playwright/auth/.auth/oven_manager.json
-
+                            mkdir -p ${PLAYWRIGHT_AUTH_SETUP}
+                            cp "${AUTH_ADMIN_ENGR}"   ${PLAYWRIGHT_AUTH_SETUP}/admin_engr.json
+                            cp "${AUTH_OVEN_MANAGER}" ${PLAYWRIGHT_AUTH_SETUP}/oven_manager.json
+        
                             # Playwright (shares the same localhost as backend and frontend)
                             docker run --rm --network container:e2e-pod \
                                 -v jenkins_home:/var/jenkins_home \
                                 -v npm-cache:/root/.npm \
-                                -w ${WORKSPACE}/playwright \
+                                -w ${WORKSPACE}/tests/playwright \
                                 mcr.microsoft.com/playwright:v1.66.0-jammy \
                                 bash -lc "ls -la auth/.auth && npm ci --prefer-offline --no-audit --no-fund && (npm run test:oneattime || { echo '--- error context ---'; head -80 test-results/*/error-context.md; exit 1; })"
-                        '''
+                        """
                     }
                 }
             }
             post {
                 always {
-                    sh '''
+                    sh """
                         docker logs e2e-backend 2>&1 | grep -iE "ERROR|Exception" | tail -20 || true
                         docker rm -f e2e-frontend e2e-backend e2e-pod || true
-                        rm -f playwright/auth/.auth/*.json
-                    '''
-                    archiveArtifacts artifacts: 'playwright/playwright-report/**, playwright/test-results/**', allowEmptyArchive: true
+                        rm -f ${PLAYWRIGHT_AUTH_SETUP}/*.json
+                    """
+                    archiveArtifacts artifacts: 'tests/playwright/playwright-report/**, tests/playwright/test-results/**', allowEmptyArchive: true
                 }
             }
         }
@@ -233,10 +232,10 @@ pipeline{
 
                     // 1. scan (waitForQualityGate must NOT be inside this block)
                     withSonarQubeEnv('SonarQube-Local') {
-                        sh '''
+                        sh """
                             set -e
                             curl -fsS --max-time 5 http://sonarqube:9000/api/system/status
-                        '''
+                        """
                         
                         sh """
                             export PATH="${scannerHome}/bin:\$PATH"
@@ -296,7 +295,7 @@ pipeline{
                         // Because frontend runs directly inside the Jenkins container's current working directory (already in the workspace), whereas backend runs inside a sibling Docker container (docker run) whose working directory is explicitly set to backend.
                         echo "=== [2/4] Scanning ==="
                         sh """
-                             
+
                             "${SNYK_BIN_PATH}" test --file=frontend/package-lock.json --severity-threshold=high --json > reports/snyk-frontend.json || true
                             "${SNYK_BIN_PATH}" test --file=frontend/package-lock.json --severity-threshold=high || true
 
@@ -345,7 +344,7 @@ pipeline{
 
                     // 4. Generate Artifacts
                     echo "=== [4/4] Generate Artifacts ==="
-                    sh '''
+                    sh """
                         FE_COUNT=$(grep -c '"severity":' reports/snyk-frontend.json 2>/dev/null || echo 0)
                         BE_COUNT=$(grep -c '"severity":' reports/snyk-backend.json 2>/dev/null || echo 0)
 
@@ -356,7 +355,7 @@ pipeline{
                             echo "Frontend High/Critical entries: ${FE_COUNT}"
                             echo "Backend High/Critical entries: ${BE_COUNT}"
                         } > reports/security-summary.txt
-                    '''
+                    """
 
                     archiveArtifacts artifacts: 'reports/*.txt,reports/*.json', fingerprint: true
                 }
@@ -368,15 +367,15 @@ pipeline{
             options { timeout(time: 40, unit: 'MINUTES') }
             steps {
                 withCredentials([file(credentialsId: 'e2e-auth-admin-engr', variable: 'AUTH_ADMIN_ENGR')]) {
-                    sh '''
+                    sh """
                         set -e
                         VOL=security-reports-vol
                         mkdir -p reports dast
-                        cp "${AUTH_ADMIN_ENGR}" dast/auth.json
+                        cp "${AUTH_ADMIN_ENGR}" ${DAST_SETUP}/auth.json
 
                         # Prep: write token.txt and urls.txt. Same localhost as the app (e2e-pod).
                         docker run --rm --network container:e2e-pod -v jenkins_home:/var/jenkins_home \
-                            -w ${WORKSPACE}/dast node:22 node prep.mjs
+                            -w ${WORKSPACE}/${DAST_SETUP} node:22 node --experimental-strip-types dast_prep.mts
 
                         # Report volume; chmod because ZAP and sqlmap containers run as non-root.
                         docker volume rm $VOL || true
@@ -384,22 +383,46 @@ pipeline{
                         docker run --rm -v $VOL:/data alpine chmod 777 /data
 
                         # 1) ZAP baseline on the frontend: passive crawl of the pages
-                        docker run --rm --network container:e2e-pod -v $VOL:/zap/wrk:rw zaproxy/zap-stable \
-                            zap-baseline.py -t http://127.0.0.1:5175 -r zap-frontend.html -J zap-frontend.json || true
+                        docker run --rm \
+                            --network container:e2e-pod \
+                            -v $VOL:/zap/wrk:rw zaproxy/zap-stable zap-baseline.py \
+                            -t http://127.0.0.1:5175 \
+                            -r zap-frontend.html \
+                            -J zap-frontend.json || true
 
                         # 2) ZAP API scan on the backend: reads /v3/api-docs, tests every endpoint, logged in
-                        #    (add -S to the script's zap-api-scan.py line to skip the active attacks if it is too slow)
-                        docker run --rm --network container:e2e-pod -v $VOL:/zap/wrk:rw -v jenkins_home:/var/jenkins_home \
-                            zaproxy/zap-stable sh ${WORKSPACE}/dast/zap-api.sh || true
+                        docker run --rm -\
+                            -network container:e2e-pod \
+                            -v $VOL:/zap/wrk:rw \
+                            -v jenkins_home:/var/jenkins_home \
+                            zaproxy/zap-stable sh ${WORKSPACE}/${DAST_SETUP}/zap-api.sh || true
 
                         # 3) Nikto on the frontend web server
-                        docker run --rm --network container:e2e-pod -v $VOL:/tmp frapsoft/nikto \
-                            -h 127.0.0.1 -p 5175 -o /tmp/nikto-report.txt || true
+                        docker run --rm 
+                            --network container:e2e-pod \
+                            -v $VOL:/tmp frapsoft/nikto \
+                            -h 127.0.0.1 \
+                            -p 5175 \
+                            -o /tmp/nikto-report.txt || true
 
                         # 4) SQLMap on every GET endpoint that takes parameters (list built from the OpenAPI doc)
-                        docker run --rm --network container:e2e-pod -v jenkins_home:/var/jenkins_home -v $VOL:/out \
+                        docker run --rm \
+                            --network container:e2e-pod \
+                            -v jenkins_home:/var/jenkins_home -v $VOL:/out \
                             -w ${WORKSPACE}/dast python:3.12-slim \
-                            bash -c 'pip install -q sqlmap && sqlmap -m urls.txt --cookie="equipsync_cookie=$(cat token.txt)" --batch --level=2 --risk=1 --random-agent --flush-session --ignore-code=401 --timeout=30 --retries=1 --output-dir=/out/sqlmap' || true
+                            bash -c 'pip install \
+                                -q sqlmap && sqlmap \
+                                -m urls.txt \
+                                --cookie="equipsync_cookie=$(cat token.txt)" \
+                                --batch \
+                                --level=2 \
+                                --risk=1 \
+                                --random-agent \
+                                --flush-session \
+                                --ignore-code=401 \
+                                --timeout=30 \
+                                --retries=1 \
+                                --output-dir=/out/sqlmap' || true
 
                         # Copy the reports out of the volume
                         docker rm -f dast-helper || true
@@ -407,7 +430,7 @@ pipeline{
                         docker cp dast-helper:/data/. ${WORKSPACE}/reports/
                         docker rm dast-helper
                         ls -la reports
-                    '''
+                    """
                     archiveArtifacts artifacts: 'reports/**', allowEmptyArchive: true
                     publishHTML([
                         allowMissing: true, alwaysLinkToLastBuild: true, keepAll: true,
@@ -418,10 +441,10 @@ pipeline{
             }
             post {
                 always {
-                    sh '''
+                    sh """
                         docker rm -f e2e-frontend e2e-backend e2e-pod dast-helper || true
-                        rm -f dast/token.txt dast/auth.json
-                    '''
+                        rm -f $DAST_SETUP/token.txt $DAST_SETUP/auth.json
+                    """
                 }
             }
         }
