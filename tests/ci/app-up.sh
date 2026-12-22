@@ -2,13 +2,13 @@
 # Starts pod + backend + frontend and waits until both answer. Needs ENV_FILE and WORKSPACE set
 # (withCredentials provides ENV_FILE). Run from the workspace root.
 set -e
-COMPOSE="docker compose -f tests/ci/docker-compose.e2e.yml"
+COMPOSE="docker compose -f tests/ci/docker-compose.ci.yml"
 
 # remove leftovers from an aborted build
 $COMPOSE down --remove-orphans || true
 
 # clear leftovers from an old project name
-docker rm -f e2e-frontend e2e-backend e2e-pod || true   
+docker rm -f ci-frontend ci-backend ci-pod || true   
 
 # start the container
 $COMPOSE up -d
