@@ -26,6 +26,8 @@ fs.writeFileSync('token.txt', auth.cookies[0].value);
 
 // 2) Download the API description that springdoc publishes. It lists every endpoint.
 const spec = (await (await fetch(`${api}/v3/api-docs`)).json()) as OpenApi;
+console.log('API paths:\n' + Object.entries(spec.paths).map(([p, o]) => `${Object.keys(o).join(',').toUpperCase()} ${p}`).join('\n'));
+
 const urls: string[] = [];
 
 // 3) Build one test URL per GET endpoint that takes input.

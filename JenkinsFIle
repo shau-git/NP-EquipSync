@@ -366,19 +366,19 @@ pipeline{
         stage('DAST') {
             options { timeout(time: 40, unit: 'MINUTES') }
             steps {
-                withCredentials([file(credentialsId: 'e2e-auth-admin-engr', variable: 'AUTH_ADMIN_ENGR')]) {
+                withCredentials([
+                    file(credentialsId: 'equipsync-test-env',  variable: 'ENV_FILE'),
+                    file(credentialsId: 'e2e-auth-admin-engr', variable: 'AUTH_ADMIN_ENGR')
+                ]) {
                     sh '''
                         set -e
                         sh tests/ci/app-up.sh        # starts ci-pod, backend and frontend, waits until ready
 
                         VOL=security-reports-vol
-                        mkdir -p reports dast
+                        mkdir -p reports 
                         cp $AUTH_ADMIN_ENGR $DAST_SETUP/auth.json
-            
-                        # create network container
-                        docker run -d --name e2e-pod alpine sleep infinity
 
-                        # Prep: write token.txt and urls.txt. Same localhost as the app (e2e-pod).
+                        # Prep: write token.txt and urls.txt. Same localhost as the app (ci-pod).
                         docker run --rm \
                             --network container:ci-pod \
                             -v jenkins_home:/var/jenkins_home \
@@ -391,24 +391,30 @@ pipeline{
                         docker run --rm -v $VOL:/data alpine chmod 777 /data
 
                         # 1) ZAP baseline on the frontend: passive crawl of the pages
+                        # jenkins_home is not mounted here because this scan needs no files from the workspace.
+                        # It only fetches a URL (shared network) and writes reports to the $VOL volume.
+                        # The API scan below does mount it, because it must read zap-api.sh and token.txt from the workspace.
                         docker run --rm \
                             --network container:ci-pod \
-                            -v $VOL:/zap/wrk:rw zaproxy/zap-stable zap-baseline.py \
+                            -v $VOL:/zap/wrk:rw \
+                            zaproxy/zap-stable zap-baseline.py \
                             -t http://127.0.0.1:5175 \
                             -r zap-frontend.html \
                             -J zap-frontend.json || true
 
                         # 2) ZAP API scan on the backend: reads /v3/api-docs, tests every endpoint, logged in
-                        docker run --rm -\
-                            -network container:ci-pod \
+                        docker run --rm \
+                            --network container:ci-pod \
                             -v $VOL:/zap/wrk:rw \
                             -v jenkins_home:/var/jenkins_home \
-                            zaproxy/zap-stable sh $WORKSPACE/$DAST_SETUP/zap-api.sh || true
+                            zaproxy/zap-stable \
+                            sh $WORKSPACE/$DAST_SETUP/zap-api.sh || true
 
                         # 3) Nikto on the frontend web server
-                        docker run --rm 
+                        docker run --rm \
                             --network container:ci-pod \
-                            -v $VOL:/tmp frapsoft/nikto \
+                            -v $VOL:/tmp \
+                            frapsoft/nikto \
                             -h 127.0.0.1 \
                             -p 5175 \
                             -o /tmp/nikto-report.txt || true
@@ -416,8 +422,9 @@ pipeline{
                         # 4) SQLMap on every GET endpoint that takes parameters (list built from the OpenAPI doc)
                         docker run --rm \
                             --network container:ci-pod \
-                            -v jenkins_home:/var/jenkins_home -v $VOL:/out \
-                            -w $WORKSPACE/dast python:3.12-slim \
+                            -v jenkins_home:/var/jenkins_home \
+                            -v $VOL:/out \
+                            -w $WORKSPACE/$DAST_SETUP python:3.12-slim \
                             bash -c 'pip install \
                                 -q sqlmap && sqlmap \
                                 -m urls.txt \
@@ -438,6 +445,13 @@ pipeline{
                         docker cp dast-helper:/data/. $WORKSPACE/reports/
                         docker rm dast-helper
                         ls -la reports
+                        
+                        # Why this check exists: every scan ends with "|| true" so that findings don't fail the build.
+                        # That also hides a scan that never ran (wrong flag, missing file), and the build would still be
+                        # green. This fails the stage if an expected report is missing, so a broken scan can't go unnoticed.
+                        for f in zap-frontend.html zap-api.html nikto-report.txt; do
+                            test -f reports/$f || { echo "Missing report: $f"; exit 1; }
+                        done
                     '''
                     archiveArtifacts artifacts: 'reports/**', allowEmptyArchive: true
                     publishHTML([
