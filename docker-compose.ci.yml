@@ -1,0 +1,49 @@
+# Starts the app for E2E and DAST. "pod" does nothing; it only owns the network, and backend and
+# frontend join it (network_mode: service:pod), so all of them share one localhost. That is why
+# FRONTEND_DOMAIN=localhost:5175 and VITE_BACKEND_DOMAIN=localhost:8081 work as they are, and
+# cookies stay on the same host. Scanners and Playwright join it too (--network container:e2e-pod).
+name: np-equipsync-ci
+
+# why is name?
+# the project name is the name of the folder that holds the Compose file. 
+# Setting name: replaces that, so the names stay the same wherever the project is checked out. 
+# For example, a Jenkins workspace folder called NP-EquipSync would otherwise change your resource names.
+
+services:
+  pod:
+    image: alpine
+    container_name: ci-pod
+    command: sleep infinity
+
+  backend:
+    image: eclipse-temurin:26-jdk
+    container_name: ci-backend
+    network_mode: "service:pod"
+    depends_on: [pod]
+    env_file: ${ENV_FILE}                 # Jenkins secret file (read by the compose client)
+    working_dir: ${WORKSPACE}/backend
+    volumes:
+      - jenkins_home:/var/jenkins_home
+      - maven-repo:/root/.m2
+    # test-run = main classpath + src/test/resources, so application-test.yml (H2) is found
+    command: bash -lc "chmod +x ./mvnw && ./mvnw -B spring-boot:test-run"
+
+  frontend:
+    image: node:22
+    container_name: ci-frontend
+    network_mode: "service:pod"
+    depends_on: [pod]
+    env_file: ${ENV_FILE}
+    working_dir: ${WORKSPACE}/frontend
+    volumes:
+      - jenkins_home:/var/jenkins_home
+      - npm-cache:/root/.npm              # keeps downloaded packages so npm ci is faster
+    command: bash -lc "npm ci --prefer-offline --no-audit --no-fund && npm run dev -- --host 0.0.0.0 --port 5175"
+
+volumes:
+  jenkins_home:
+    external: true          # existing Jenkins volume
+  maven-repo:
+    name: maven-repo        # reuse the cache volumes that already have (created if missing)
+  npm-cache:
+    name: npm-cache
