@@ -52,10 +52,12 @@ for (const [path, ops] of Object.entries(spec.paths)) {
 }
 
 
-for (const [p, o] of Object.entries(spec.paths as any))
-  if ((o as any).get)
-    console.log('GET', p, JSON.stringify(((o as any).get.parameters ?? []).map((x: any) => `${x.in}:${x.name}:${x.schema?.type ?? 'object'}`)));
-
-// 4) Save the list for SQLMap (-m urls.txt) and print it so the Jenkins log shows what is covered.
+// 4) Save the list for SQLMap (-m urls.txt). An empty file makes the DAST stage skip SQLMap.
 fs.writeFileSync('urls.txt', urls.join('\n'));
-console.log('SQLMap targets:\n' + urls.join('\n'));
+
+if (urls.length === 0) {
+  // SQLMap only attacks URLs that already have a query string or path variable to inject into
+  console.log('SQLMap targets: none (no GET endpoint has query parameters), SQLMap will be skipped');
+} else {
+  console.log('SQLMap targets:\n' + urls.join('\n'));
+}
