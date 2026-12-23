@@ -51,6 +51,11 @@ for (const [path, ops] of Object.entries(spec.paths)) {
   urls.push(api + url);
 }
 
+
+for (const [p, o] of Object.entries(spec.paths as any))
+  if ((o as any).get)
+    console.log('GET', p, JSON.stringify(((o as any).get.parameters ?? []).map((x: any) => `${x.in}:${x.name}:${x.schema?.type ?? 'object'}`)));
+
 // 4) Save the list for SQLMap (-m urls.txt) and print it so the Jenkins log shows what is covered.
 fs.writeFileSync('urls.txt', urls.join('\n'));
 console.log('SQLMap targets:\n' + urls.join('\n'));

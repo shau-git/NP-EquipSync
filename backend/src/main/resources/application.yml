@@ -11,8 +11,8 @@ spring:
       # this is for playwright test, else your first playwright test will always fail
       load-on-startup: 1
   profiles:
-    #active: ${SPRING_PROFILES_ACTIVE:test}  # dev   test    prod  e2e
-    active: test
+    active: ${SPRING_PROFILES_ACTIVE:dev}  # dev   test    prod  e2e
+    #active: test
   security:
     oauth2:
       client:

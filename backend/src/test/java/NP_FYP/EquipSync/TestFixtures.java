@@ -1,5 +1,6 @@
 package NP_FYP.EquipSync;
 
+import NP_FYP.EquipSync.MasterItem.MasterItem;
 import NP_FYP.EquipSync.Role.Role;
 import NP_FYP.EquipSync.team.DTO.TeamRequestDTO;
 import NP_FYP.EquipSync.team.Team;
@@ -63,5 +64,34 @@ public class TestFixtures {
         return TeamRequestDTO.builder()
                 .name(name)
                 .build();
+    }
+
+    // ============================================= MasterItem =============================================
+    public static MasterItem masterItem(
+            Long itemId,
+            String code,
+            String itemName,
+            String itemType,
+            String family,
+            String color,
+            String inkType,
+            String image,
+            String createdByEmail
+    ) {
+        MasterItem item = MasterItem.builder()
+                .itemId(itemId)
+                .code(code)
+                .itemName(itemName)
+                .itemType(itemType)
+                .family(family)
+                .color(color)
+                .inkType(inkType)
+                .image(image)
+                .build();
+        item.setCreatedDate(LocalDate.of(2026, 12, 1));
+        item.setLastModifiedDate(LocalDate.of(2026, 12, 5));
+        item.setCreatedBy(createdByEmail);
+        item.setLastModifiedBy(createdByEmail);
+        return item;
     }
 }

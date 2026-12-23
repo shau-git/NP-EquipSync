@@ -10,6 +10,13 @@ name: np-equipsync-ci
 # For example, a Jenkins workspace folder called NP-EquipSync would otherwise change your resource names.
 
 services:
+  # Anchor container: it does nothing (sleep). It only owns a network namespace.
+  # Backend, frontend and Playwright join it (--network container:e2e-pod), so
+  # they all share one "localhost". This lets the credential env file work as-is
+  # (FRONTEND_DOMAIN=localhost:5175, VITE_BACKEND_DOMAIN=localhost:8081) and keeps
+  # cookies on the same host. A normal docker network would use container names
+  # instead, forcing env overrides and breaking cookie login.
+  # docker run -d --name ci-pod alpine sleep infinity
   pod:
     image: alpine
     container_name: ci-pod
